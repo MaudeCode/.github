@@ -282,7 +282,8 @@ own config and baseline. Paths on the command line are relative to the working d
   rules load first, and a local rule with the same id replaces it; nothing else is inherited.
 - [`rules/test-rules.base.json`](rules/test-rules.base.json) holds the rules every repository's tests follow:
   `clock-sleep`, `clock-elapsed`, `unheld-clock`, `retry` and `retry-config`, with patterns for Swift, TypeScript and
-  Python. They are multiline, so `test.describe.configure({` with `retries: 2` on the next line still counts. Their
+  Python, and `leak-builtin` for TypeScript, which rejects `delete` of a built-in's member that a test replaced. They
+  are multiline, so `test.describe.configure({` with `retries: 2` on the next line still counts. Their
   messages point at the repository's own `docs/testing.md`, which says what to do instead. Rules that name one
   repository's helpers stay in that repository's config.
 

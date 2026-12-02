@@ -65,6 +65,16 @@
         "\\bretr(?:y|ies)\\s*:\\s*(?:process\\.env\\b|[1-9])"
       ],
       "message": "test-audit defect loop: fix the cause; a retry hides a flaky test (docs/testing.md)"
+    },
+    "leak-builtin": {
+      "paths": [
+        ""
+      ],
+      "multiline": true,
+      "patterns": [
+        "\\bdelete\\s+\\(?\\s*(?:globalThis\\.)?[A-Z][A-Za-z0-9]*(?:\\.prototype)?\\s*(?:as\\b[^)]*\\))?\\s*\\.[A-Za-z_$]"
+      ],
+      "message": "test-audit leak: restore a replaced built-in's original property descriptor, never delete it (docs/testing.md)"
     }
   }
 }
