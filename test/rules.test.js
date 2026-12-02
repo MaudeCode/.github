@@ -133,6 +133,12 @@ const LANGUAGES = [
   },
   { file: "web/playwright.config.ts", text: ["export default { retries: process.env.CI ? 2 : 0 }"], hits: { "retry-config": 1 } },
   {
+    file: "web/src/base64.test.ts",
+    text: ["afterEach(() => {", "  delete (Uint8Array.prototype as { toBase64?: unknown }).toBase64;", "});"],
+    hits: { "leak-builtin": 2 },
+  },
+  { file: "web/src/from-base64.test.ts", text: ["afterEach(() => {", "  delete (Uint8Array as unknown as { fromBase64?: unknown }).fromBase64;", "});"], hits: { "leak-builtin": 2 } },
+  {
     file: "tests/test_wait.py",
     text: ["@pytest.mark.flaky", "def test_wait():", "    time.sleep(0.1)", "    assert time.time() - started < 1"],
     hits: { retry: 1, "clock-sleep": 3, "clock-elapsed": 4 },
@@ -153,6 +159,9 @@ test("the base test rules pass clean tests in each language", (t) => {
   const root = adopter(t, {
     "App/Tests/WaitTests.swift": "func testWaits() async throws {\n  await fulfillment(of: [loaded], timeout: 10)\n}\n",
     "web/src/wait.test.ts": "vi.useFakeTimers({ now: 0 })\nsetTimeout(resolve, 0)\nawait expect(page.getByRole('row')).toHaveCount(3)\n",
+    // Restoring the recorded descriptor, and deleting a global the test created itself, are clean.
+    "web/src/base64.test.ts":
+      "if (native) Object.defineProperty(Uint8Array, 'fromBase64', native)\nelse delete (target as Record<string, unknown>)[key]\ndelete globalThis.__created\n",
     "web/playwright.config.ts": "export default { retries: 0 }\n",
     "tests/test_wait.py": "async def test_wait():\n    await asyncio.sleep(0)\n    assert calls == 1\n",
   });
