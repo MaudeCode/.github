@@ -10,7 +10,7 @@ This page says what a repository has and why. The details live in the topic cont
 
 ## Agent instructions
 
-A root `AGENTS.md` holds the working agreement, so an agent learns how work is done here before it edits anything. A
+A root `AGENTS.md` points to the working agreement, so an agent learns how work is done here before it edits anything. A
 component with rules of its own, such as an app beside a server, has its own `AGENTS.md`, and the root file says which
 one to read for which directory.
 
@@ -18,17 +18,46 @@ Repository files stay scrubbed of hostnames, personal names, local paths and sec
 public, and its history keeps whatever it ever held. Where infrastructure matters, a file describes the pattern and
 points at the workflow or config that holds it.
 
-The root file's working agreement covers nine topics. Copy the block below and adapt it: replace `<KEY>` with the
-tracker project's key, list the repository's own scopes and server, and keep the rest. Each paragraph is one rule a
-reviewer can check.
+The working agreement below is the canonical copy of the shared rules, and every repository adopts it by reference,
+whatever GitHub account owns it. The root `AGENTS.md` tells the agent to read and apply this section, then states only
+what is local: the tracker key, the scopes, the rules of its own components and the commands that validate a change. A
+correction to a shared rule is made here once and reaches every adopter on its next read.
+
+A link is a reading instruction, not inheritance. No agent follows a link on its own, so the root file says in words to
+open the section and apply it before editing, and uses the full GitHub URL, which resolves from any repository and
+account. The link names the default branch, so an agent always reads the current agreement. CI is different: actions
+and the `@maudecode/ci` package stay pinned to a full commit SHA ([CI.md](CI.md#the-contract), item 6), because a
+pipeline must not change under a repository without a reviewed bump.
+
+A minimal root `AGENTS.md`; replace each `<...>` and keep the rest:
 
 ```markdown
-## Working agreement
+# Agent instructions
 
-**Tracker.** Kanvil project <KEY> is the tracker for every component. Each ticket carries one or more scope labels, in
-its native `scopes` and in its labels:
+Before editing anything, read and apply the
+[working agreement](https://github.com/MaudeCode/.github/blob/main/REPOSITORIES.md#working-agreement). This file adds
+only what is local to this repository. A change to a shared rule goes to that page, not here.
+
+**Tracker.** Kanvil project `<KEY>`. Scopes:
 - `<scope>`: what the scope covers, by directory
 - `tooling`: CI, release, scripts and agent documentation
+
+**Components.** `<directory>/AGENTS.md` holds the rules for `<directory>`. `<A rule that holds only here.>`
+
+**Validation.** `pnpm install --frozen-lockfile`, then `<command>` for `<suite>`. `<command>` turns on the pre-push
+hook.
+```
+
+A repository that copied the agreement into its `AGENTS.md` before this pattern keeps working, and moves to the
+reference in a ticket of its own, like any other gap.
+
+### Working agreement
+
+The agreement covers nine topics. `<KEY>` is the tracker key the repository's root `AGENTS.md` names. Each paragraph is
+one rule a reviewer can check.
+
+**Tracker.** The Kanvil project the root `AGENTS.md` names is the tracker for every component. Each ticket carries one
+or more of the scopes that file lists, in its native `scopes` and in its labels.
 
 **Ticket states.** Work only on the selected ticket and its required dependencies. Move the ticket to In Progress before
 editing, to In Review once its verified commits are on its pull request, and to Done only after its commit is verified
@@ -60,7 +89,6 @@ only as shipped or tested assets.
 
 **Owner gates.** Releases, deployments, TestFlight uploads, repository administration, archival and changes to live
 services wait for the owner.
-```
 
 ## Toolchain
 
@@ -128,8 +156,9 @@ tickets carry the scope labels the root `AGENTS.md` names.
 
 ## New repository checklist
 
-1. [Agent instructions](#agent-instructions): a root `AGENTS.md` with the working agreement, and one per component with
-   rules of its own.
+1. [Agent instructions](#agent-instructions): a root `AGENTS.md` that tells the agent to read and apply the
+   [working agreement](#working-agreement) by its full URL, then names the tracker key, scopes and validation commands,
+   and one `AGENTS.md` per component with rules of its own.
 2. [Toolchain](#toolchain): pnpm with `packageManager` and a frozen lockfile, `.node-version`, TypeScript, Vitest, oxlint
    and oxfmt.
 3. [CI](#ci): the suites file, the routed `ci.yml` and `CI Gate`, as [CI.md](CI.md) sets them up.
