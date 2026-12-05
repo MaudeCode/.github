@@ -175,6 +175,12 @@ test("signing fails without an Apple Distribution identity or a usable profile, 
 });
 
 /** App Store Connect for one app, its TestFlight builds and the uploads behind them. */
+// Apple's answer to "What to Test" text holding a symbol it refuses, as v1.28.0 of an App met it with "✕".
+const refuseSymbols = (data) => {
+  const refused = data.attributes.whatsNew.match(/[✕⌘]/g);
+  if (refused) throw new Error(`App Store Connect PATCH /v1/betaBuildLocalizations/en failed: HTTP 409 Text for whatsNew contains invalid characters:'[${refused.join("")}]'.`);
+};
+
 function testflight({ builds = [], uploads = [], files = {}, versions = [], processing = 1, outcome = "VALID" } = {}) {
   const store = { builds, uploads, files, versions, localizations: [], polls: 0 };
   const matches = (row, query) => (!query["filter[cfBundleShortVersionString]"] || row.attributes.cfBundleShortVersionString === query["filter[cfBundleShortVersionString]"])
@@ -214,8 +220,8 @@ function testflight({ builds = [], uploads = [], files = {}, versions = [], proc
       return store.uploads[0];
     },
     "GET /v1/builds/build-new/betaBuildLocalizations": () => store.localizations,
-    "POST /v1/betaBuildLocalizations": (_, data) => { store.localizations.push({ id: "en", attributes: data.attributes }); return {}; },
-    "PATCH /v1/betaBuildLocalizations/en": (_, data) => { Object.assign(store.localizations[0].attributes, data.attributes); return {}; },
+    "POST /v1/betaBuildLocalizations": (_, data) => { refuseSymbols(data); store.localizations.push({ id: "en", attributes: data.attributes }); return {}; },
+    "PATCH /v1/betaBuildLocalizations/en": (_, data) => { refuseSymbols(data); Object.assign(store.localizations[0].attributes, data.attributes); return {}; },
   });
   for (const upload of uploads) store.files[upload.id] ??= [];
   // Each upload's files, at /v1/buildUploads/<id>/buildUploadFiles.
@@ -316,6 +322,10 @@ test("uploading sends the IPA once, waits for Apple, and a run again for the sam
   assert.deepEqual(apple.writes, ["PATCH /v1/betaBuildLocalizations/en"], "nothing is uploaded twice");
   assert.deepEqual(again.calls, []);
   assert.deepEqual(apple.store.localizations.map((row) => row.attributes), [{ locale: "en-US", whatsNew: "Fixes, again" }]);
+
+  await send(apple, runner(), "Notices close with their ✕ → 2 “taps”…");
+  assert.deepEqual(apple.store.localizations.map((row) => row.attributes), [{ locale: "en-US", whatsNew: 'Notices close with their X -> 2 "taps"...' }],
+    "a text Apple refuses goes again in ASCII");
 
   // The same version and number on another platform is not this build.
   const mac = testflight({ builds: [{ ...build("1.2.0", "7"), platform: "MAC_OS" }] });
