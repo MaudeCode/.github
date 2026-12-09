@@ -1,0 +1,37 @@
+name: Release notes
+description: Render a release's notes from the fragments its changes added, or check that a change carries its fragment.
+inputs:
+  mode:
+    description: >-
+      "render" in a release workflow prints the notes of the release of sha as tag. "check" in a pull request workflow
+      fails a change to the shipped product that adds no fragment, and any invalid fragment. Both need a checkout
+      with fetch-depth 0.
+    required: true
+  tag:
+    description: With render, the version being released, such as v1.2.3.
+    default: ""
+  sha:
+    description: With render, the full SHA of the commit being released.
+    default: ""
+  base:
+    description: With check, the commit the change is compared with, such as the base output of ci-suites.
+    default: ""
+  head:
+    description: With check, the change's last commit, such as github.event.pull_request.head.sha.
+    default: ""
+  paths:
+    description: With check, the globs of the paths that ship, one a line. A change to one of them needs a fragment.
+    default: ""
+  directory:
+    description: The directory that holds the fragments.
+    default: changelog.d
+outputs:
+  text:
+    description: With render, the notes as plain text within TestFlight's 4000 characters; empty when there are none.
+  markdown:
+    description: With render, the notes as Markdown for a GitHub release; empty when there are none.
+  count:
+    description: With render, the number of entries in the notes.
+runs:
+  using: node24
+  main: index.js
