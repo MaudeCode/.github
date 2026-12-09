@@ -181,8 +181,8 @@ const refuse = (data, refused) => {
 };
 
 /** App Store Connect for one app, its TestFlight builds and the uploads behind them. */
-function testflight({ builds = [], uploads = [], files = {}, versions = [], processing = 1, outcome = "VALID", refused = /[✕⌘]/g } = {}) {
-  const store = { builds, uploads, files, versions, localizations: [], polls: 0 };
+function testflight({ builds = [], uploads = [], files = {}, versions = [], processing = 1, outcome = "VALID", refused = /[✕⌘]/g, groups = [], members = [], submissions = [] } = {}) {
+  const store = { builds, uploads, files, versions, localizations: [], polls: 0, groups, members, submissions };
   const matches = (row, query) => (!query["filter[cfBundleShortVersionString]"] || row.attributes.cfBundleShortVersionString === query["filter[cfBundleShortVersionString]"])
     && (!query["filter[cfBundleVersion]"] || row.attributes.cfBundleVersion === query["filter[cfBundleVersion]"]);
   const { api, writes } = appleApi({
@@ -222,6 +222,15 @@ function testflight({ builds = [], uploads = [], files = {}, versions = [], proc
     "GET /v1/builds/build-new/betaBuildLocalizations": () => store.localizations,
     "POST /v1/betaBuildLocalizations": (_, data) => { refuse(data, refused); store.localizations.push({ id: "en", attributes: data.attributes }); return {}; },
     "PATCH /v1/betaBuildLocalizations/en": (_, data) => { refuse(data, refused); Object.assign(store.localizations[0].attributes, data.attributes); return {}; },
+    "GET /v1/betaGroups": (query) => store.groups.filter((row) => row.attributes.name === query["filter[name]"]),
+    "GET /v1/betaGroups/group/relationships/builds": () => store.members.map((id) => ({ type: "builds", id })),
+    "POST /v1/betaGroups/group/relationships/builds": (_, data) => { store.members.push(...data.map((row) => row.id)); return null; },
+    "GET /v1/betaAppReviewSubmissions": (query) => store.submissions.filter((row) => row.build === query["filter[build]"]),
+    "POST /v1/betaAppReviewSubmissions": (_, data) => {
+      const submission = { id: "submission", build: data.relationships.build.data.id, attributes: { betaReviewState: "WAITING_FOR_REVIEW" } };
+      store.submissions.push(submission);
+      return submission;
+    },
   });
   for (const upload of uploads) store.files[upload.id] ??= [];
   // Each upload's files, at /v1/buildUploads/<id>/buildUploadFiles.
@@ -259,6 +268,60 @@ test("the build number follows the highest App Store Connect holds for the versi
   await assert.rejects(ask(testflight({ builds: [build("1.2.0", "7a")] })), /non-numeric build numbers 7a/);
   await assert.rejects(ios.buildNumber(testflight().api, { bundleId: APP, version: "1.2.0", commit: "abc" }), /not a full commit SHA/);
   await assert.rejects(ios.buildNumber(testflight().api, { bundleId: APP, version: "v1.2.0", commit: COMMIT }), /not a marketing version/);
+});
+
+/** App Store Connect after `COMMIT` shipped 1.2.0 as build 5, and its Nightly as build 6, with an external Public group. */
+const shipped = (options = {}) => testflight({
+  builds: [build("1.2.0", "5"), build("1.2.0", "6")],
+  uploads: [upload("release", "1.2.0", "5"), upload("nightly", "1.2.0", "6")],
+  files: { release: [{ attributes: { fileName: `${COMMIT}.ipa` } }], nightly: [{ attributes: { fileName: `${COMMIT}-nightly.ipa` } }] },
+  groups: [{ id: "group", attributes: { name: "Public", isInternalGroup: false } }],
+  ...options,
+});
+const makePublic = (apple, options = {}) => ios.testFlightPublic(apple.api, { bundleId: APP, version: "1.2.0", commit: COMMIT, group: "Public", ...options });
+const publicWrites = ["POST /v1/betaGroups/group/relationships/builds", "POST /v1/betaAppReviewSubmissions"];
+
+test("making a release public adds its build to the external group and submits it for Beta App Review", async () => {
+  const apple = shipped();
+  assert.deepEqual(await makePublic(apple), { buildId: "build-5", buildNumber: "5", reviewState: "WAITING_FOR_REVIEW" });
+  assert.deepEqual(apple.writes, publicWrites);
+  assert.deepEqual(apple.store.members, ["build-5"]);
+  assert.deepEqual(apple.store.submissions.map((row) => row.build), ["build-5"]);
+});
+
+test("making a release public again, once its build is in the group and submitted, sends nothing", async () => {
+  const apple = shipped({ members: ["build-5"], submissions: [{ id: "earlier", build: "build-5", attributes: { betaReviewState: "APPROVED" } }] });
+  assert.deepEqual(await makePublic(apple), { buildId: "build-5", buildNumber: "5", reviewState: "APPROVED" });
+  assert.deepEqual(apple.writes, []);
+});
+
+test("making a release public takes its variant's build", async () => {
+  const apple = shipped();
+  assert.equal((await makePublic(apple, { variant: "nightly" })).buildNumber, "6");
+  assert.deepEqual(apple.store.members, ["build-6"]);
+  assert.deepEqual(apple.store.submissions.map((row) => row.build), ["build-6"]);
+});
+
+test("making a release public fails, sending nothing, when the commit uploaded no build of the version", async () => {
+  const apple = shipped();
+  await assert.rejects(makePublic(apple, { commit: OTHER }), new RegExp(`no upload of 1\\.2\\.0 from ${OTHER}\\.`));
+  assert.deepEqual(apple.writes, []);
+});
+
+test("making a release public fails, sending nothing, while Apple has not processed the build as VALID", async () => {
+  const processing = build("1.2.0", "5");
+  processing.attributes.processingState = "PROCESSING";
+  const apple = shipped({ builds: [processing] });
+  await assert.rejects(makePublic(apple), /TestFlight build 1\.2\.0 \(5\) is PROCESSING, not VALID/);
+  assert.deepEqual(apple.writes, []);
+});
+
+test("making a release public fails, sending nothing, without an external group of that name", async () => {
+  for (const groups of [[], [{ id: "group", attributes: { name: "Public", isInternalGroup: true } }]]) {
+    const apple = shipped({ groups });
+    await assert.rejects(makePublic(apple), /no external TestFlight group named "Public"\. Create the external group in App Store Connect first\./);
+    assert.deepEqual(apple.writes, []);
+  }
 });
 
 /** An IPA as `unzip` lays it out: each bundle's Info.plist and embedded profile, written as XML. */

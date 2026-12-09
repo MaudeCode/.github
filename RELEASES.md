@@ -197,6 +197,77 @@ gh workflow run release.yml --repo OWNER/REPO --ref main -f tag=v1.2.3
 - **After something published under that version from a commit that has since changed:** registries do not take a
   version twice, so release the next version.
 
+## Making a release public on TestFlight
+
+An iOS app's release stops at a processed TestFlight build that only its internal groups see. Making that build
+available to public testers is a separate, deliberate step for each version: dispatch the app's
+`.github/workflows/testflight-public.yml` with the version's tag. Release workflows never call it. It runs
+`ios-testflight-public` ([IOS.md](IOS.md#actionsios-testflight-public)), which adds the tag's build to the app's
+external TestFlight group and submits it for Beta App Review. Dispatching it again for the same version sends nothing
+twice.
+
+The external group, its public link, the Test Information and the review contact details are set up once per app in
+App Store Connect beforehand.
+
+The GitHub Scheduler recognises this workflow by its file name and its run title, `TestFlight Public <tag>`, and offers
+it for each released version on its Releases page. From a terminal:
+
+```sh
+gh workflow run testflight-public.yml --repo OWNER/REPO --ref main -f tag=v1.2.3
+```
+
+`.github/workflows/testflight-public.yml`:
+
+```yaml
+name: TestFlight Public
+run-name: TestFlight Public ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The released version to make public, such as v1.2.3.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  public:
+    name: TestFlight Public
+    runs-on: ubuntu-24.04
+    environment: testflight
+    timeout-minutes: 10
+    steps:
+      - id: release
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a released version such as v1.2.3."
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent; then
+            echo "::error::$TAG is not a tag of this repository."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - uses: MaudeCode/.github/actions/ios-testflight-public@<full commit SHA>
+        with:
+          bundle-id: dev.example.app
+          version: ${{ steps.release.outputs.version }}
+          commit: ${{ steps.release.outputs.sha }}
+          app-store-connect-key-id: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          app-store-connect-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          app-store-connect-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+```
+
+The job runs in the app's `testflight` environment, where its App Store Connect secrets live. An app whose release
+uploads with a `variant`, or whose external group is not named `Public`, passes `variant` or `group` as well.
+
 ## The actions
 
 - `actions/release-preflight`: inputs `tag`, `sha`, optional `checks`; outputs `tag`, `version` (without the `v`),
@@ -212,4 +283,5 @@ gh workflow run release.yml --repo OWNER/REPO --ref main -f tag=v1.2.3
 All run on the runner's own Node and depend on nothing else. `node --test` runs their tests.
 
 An iOS app's publishing job signs, numbers and uploads to TestFlight through `ios-signing`, `ios-build-number` and
-`ios-publish`; see [IOS.md](IOS.md). Re-running it for the same version and commit uploads nothing twice.
+`ios-publish`; see [IOS.md](IOS.md). Re-running it for the same version and commit uploads nothing twice. Making the
+build public afterwards is its own dispatch: [Making a release public on TestFlight](#making-a-release-public-on-testflight).

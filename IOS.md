@@ -11,6 +11,10 @@ the archive is the same for every app.
 ios-build-number ──► ios-signing ──► (the app's own archive step) ──► ios-publish
 ```
 
+A fourth action, `ios-testflight-public`, later makes a shipped version's build available to public testers. It runs
+in a workflow of its own that is dispatched once per version, never in the release
+([RELEASES.md](RELEASES.md#making-a-release-public-on-testflight)).
+
 Pin each action to a full commit SHA of this repository, as for the release actions in [RELEASES.md](RELEASES.md).
 
 ## Unit tests and PR CI
@@ -77,9 +81,9 @@ Organisation secrets, visible to the app repositories only:
 |---|---|
 | `IOS_DISTRIBUTION_CERTIFICATE_P12_BASE64` | `ios-signing` |
 | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | `ios-signing` |
-| `APP_STORE_CONNECT_KEY_ID` | all three |
-| `APP_STORE_CONNECT_ISSUER_ID` | all three |
-| `APP_STORE_CONNECT_PRIVATE_KEY` | all three |
+| `APP_STORE_CONNECT_KEY_ID` | all four |
+| `APP_STORE_CONNECT_ISSUER_ID` | all four |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | all four |
 
 The team identifier is read from the certificate, so no secret holds it. A repository or environment secret with the
 same name overrides the organisation's; delete such copies once an app has moved to these actions. Keep the publishing
@@ -188,6 +192,37 @@ resumed. Leave `upload` off to prove signing on a pull request or a dry run with
 | `ipa` | Path of the verified IPA. |
 | `dsyms` | Path of the archive's dSYMs folder; empty when given an IPA. |
 | `build-id` | The App Store Connect build's identifier after an upload. |
+
+## `actions/ios-testflight-public`
+
+Makes the TestFlight build a release uploaded available to public testers:
+
+1. finds the build that `ios-publish` uploaded for the version from the commit (and variant), the same way
+   `ios-build-number` finds it. It fails naming the version and commit when there is none, and naming the build's
+   processing state when Apple has not processed it as `VALID`;
+2. finds the app's TestFlight group with exactly that name. It fails when there is none or it is an internal group: the
+   external group, with its public link, is created in App Store Connect first;
+3. adds the build to the group, unless it is there already;
+4. submits the build for Beta App Review, unless a submission for it already exists.
+
+Running it again for the same version therefore sends nothing twice. It does not wait for Apple's verdict. Its job
+summary names the version, the build number, the group and the review state. The workflow that runs it, and the
+GitHub Scheduler's Releases page that dispatches it, are in
+[RELEASES.md](RELEASES.md#making-a-release-public-on-testflight).
+
+| Input | |
+|---|---|
+| `bundle-id` | The app's bundle identifier. |
+| `version` | The released marketing version, such as `1.2.3`. |
+| `commit` | The full SHA of the release commit. |
+| `variant` | The `variant` given to `ios-build-number` and `ios-publish` for that build, if any. |
+| `group` | The external TestFlight group's name. Default `Public`. |
+| `app-store-connect-key-id`, `app-store-connect-issuer-id`, `app-store-connect-private-key` | The App Store Connect API key. |
+
+| Output | |
+|---|---|
+| `build-id` | The App Store Connect build's identifier. |
+| `review-state` | The build's Beta App Review state, such as `WAITING_FOR_REVIEW` or `APPROVED`. |
 
 ## One caller per build style
 
