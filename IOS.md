@@ -184,7 +184,7 @@ resumed. Leave `upload` off to prove signing on a pull request or a dry run with
 | `commit` | The `commit` output of `ios-build-number`. Needed with `upload`. |
 | `variant` | The `variant` given to `ios-build-number`, if any. |
 | `upload` | `true` uploads to TestFlight. Default `false`. |
-| `whats-new` | Optional en-US "What to Test" text for the build. Text Apple refuses for a symbol is sent again in ASCII. |
+| `whats-new` | Optional en-US "What to Test" text for the build, such as the `text` output of `release-notes` ([RELEASES.md](RELEASES.md#release-notes)). Text Apple refuses for a symbol is sent again in ASCII. |
 | `app-store-connect-key-id`, `app-store-connect-issuer-id`, `app-store-connect-private-key` | The App Store Connect API key. Needed with `upload`. |
 
 | Output | |

@@ -197,6 +197,74 @@ gh workflow run release.yml --repo OWNER/REPO --ref main -f tag=v1.2.3
 - **After something published under that version from a commit that has since changed:** registries do not take a
   version twice, so release the next version.
 
+## Release notes
+
+A release's notes are written by the changes it ships, one line each, and printed by the release. The
+`release-notes` action reads them; nothing is written at release time.
+
+**The fragment.** A change to what ships adds `changelog.d/<ticket key>.json`:
+
+```json
+{"entries": [{"category": "Fixed", "summary": "A page that fits the screen no longer slides around when you zoom."}]}
+```
+
+`category` is `Added`, `Changed`, `Fixed` or `Security`; a release prints them under New, Changed, Fixed and Security.
+A change to what ships that nobody using the product can see, such as a build setting or a rename, says so instead:
+`{"skip": "<reason>"}`. A fragment is added once and not edited after a release has printed it; a ticket's second
+change adds another file, such as `<ticket key>-2.json`.
+
+**Writing a summary.** The reader uses the product and has never seen its code.
+
+- Say what is different for them, in their words: "Swipe sideways in the tab overview to move between tab groups."
+- One change, one line, at most 200 characters. A sentence, ending with a full stop.
+- No ticket key, pull request number, file, type or function name. The action refuses the first two and code
+  formatting.
+- No reason why it broke and no account of how it was fixed.
+- Not the commit subject. "fix: keep a page that fits the screen still at any zoom" is written for the history.
+
+**In a pull request workflow.** After a full checkout, in the job that selects the suites:
+
+```yaml
+      - uses: MaudeCode/.github/actions/release-notes@<full commit SHA>
+        if: github.event_name == 'pull_request' && steps.suites.outputs.base != ''
+        with:
+          mode: check
+          base: ${{ steps.suites.outputs.base }}
+          head: ${{ github.event.pull_request.head.sha }}
+          paths: |
+            app/**
+            project.yml
+```
+
+It fails a fragment the change adds or edits that is not valid, and a change to one of `paths` that adds no fragment.
+`paths` lists what ships and leaves out tests, documentation and CI. Give `changelog.d/**` a rule in the suites file
+that selects no suite.
+
+**In a release workflow.** In the preflight job, after `release-preflight`:
+
+```yaml
+      - uses: actions/checkout@<sha>
+        with: { ref: "${{ steps.check.outputs.sha }}", fetch-depth: 0, persist-credentials: false }
+      - id: notes
+        uses: MaudeCode/.github/actions/release-notes@<full commit SHA>
+        with:
+          mode: render
+          tag: ${{ steps.check.outputs.tag }}
+          sha: ${{ steps.check.outputs.sha }}
+```
+
+The notes are the fragments added since the release before this one: for a release, the last release, so it also
+carries what its release candidates shipped; for a prerelease, the last tag of either kind; for a first release, every
+fragment. The job passes on two outputs. `text` is plain text for `ios-publish`'s `whats-new`
+([IOS.md](IOS.md#actionsios-publish)), kept within TestFlight's 4000 characters by leaving whole changes off the end
+and saying how many. `markdown` goes above GitHub's generated list in the release:
+
+```yaml
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --notes "$NOTES"
+```
+
+Both are empty when no fragment since the last release has an entry, and the release publishes without them.
+
 ## Making a release public on TestFlight
 
 An iOS app's release stops at a processed TestFlight build that only its internal groups see. Making that build
@@ -276,6 +344,9 @@ uploads with a `variant`, or whose external group is not named `Public`, passes 
 - `actions/release-tag`: inputs `tag`, `sha`, optional `message`. Needs `contents: write`. Creating the tag again at the
   same commit succeeds; at another commit it fails.
 
+- `actions/release-notes`: inputs `mode` (`render` or `check`), `tag` and `sha` for render, `base`, `head` and `paths`
+  for check, optional `directory` (`changelog.d` by default); outputs `text`, `markdown` and `count`. Needs a checkout
+  with `fetch-depth: 0`. See [Release notes](#release-notes).
 - `actions/release-freeze`: inputs `mode` (`pull-request`, `start` or `end`), optional `workflow` (the release workflow's
   file name, `release.yml` by default); outputs `frozen` and `thawed`, the pull request numbers set each way. Needs
   `statuses: write`, `pull-requests: read` and `actions: read`.
