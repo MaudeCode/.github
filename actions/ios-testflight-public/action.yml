@@ -1,0 +1,35 @@
+name: iOS TestFlight public
+description: Put a shipped release's TestFlight build in an external beta group and submit it for Beta App Review. Running it again sends nothing twice.
+inputs:
+  bundle-id:
+    description: The app's bundle identifier.
+    required: true
+  version:
+    description: The released marketing version, such as 1.2.3.
+    required: true
+  commit:
+    description: The full SHA of the release commit, whose build ios-publish uploaded.
+    required: true
+  variant:
+    description: The variant given to ios-build-number and ios-publish for that build, if any.
+    default: ""
+  group:
+    description: The name of the external TestFlight group, created in App Store Connect beforehand.
+    default: Public
+  app-store-connect-key-id:
+    description: The App Store Connect API key's identifier.
+    required: true
+  app-store-connect-issuer-id:
+    description: The App Store Connect API key's issuer identifier.
+    required: true
+  app-store-connect-private-key:
+    description: The App Store Connect API key (.p8 contents).
+    required: true
+outputs:
+  build-id:
+    description: The App Store Connect build's identifier.
+  review-state:
+    description: The build's Beta App Review state, such as WAITING_FOR_REVIEW or APPROVED.
+runs:
+  using: node24
+  main: index.js
