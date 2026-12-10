@@ -87,8 +87,8 @@ authoring gate, and fixing a bad test writes its rule into the test-audit skill 
 **Evidence.** Screenshots and other validation evidence go in the pull request, never in git. Images are committed
 only as shipped or tested assets.
 
-**Owner gates.** Releases, deployments, TestFlight uploads, repository administration, archival and changes to live
-services wait for the owner.
+**Owner gates.** Releases, deployments, TestFlight uploads, archival, changes to live services and repository
+administration outside [Repository settings](#repository-settings) during setup wait for the owner.
 
 ## Toolchain
 
@@ -140,14 +140,17 @@ that publishes, then tags last.
 
 ## Repository settings
 
-The default branch carries a ruleset with:
+The default branch (`~DEFAULT_BRANCH`) carries an active `Protect main` ruleset with:
 
-- required status checks `CI Gate` and, for a repository that releases, `release-freeze`
-  ([CI.md](CI.md#the-contract), item 7);
+- required status checks `CI Gate` (`integration_id: 15368`, GitHub Actions) and, for a repository that releases,
+  `release-freeze` (commit status, no `integration_id`) ([CI.md](CI.md#the-contract), item 7);
+- pull requests required (`required_approving_review_count: 0`, dismiss stale reviews on push);
 - signed commits;
-- no force push and no deletion.
+- no force push and no deletion;
+- `OrganizationAdmin` bypass (`always`).
 
-The owner applies the ruleset. An agent that sets a repository up states these settings in its pull request.
+Apply the ruleset during repository setup via the GitHub API (`POST /repos/OWNER/REPO/rulesets`) and verify the
+readback. Leave it for the owner only when the current credentials lack admin permission on the repository.
 
 ## Tracker
 
@@ -165,5 +168,5 @@ tickets carry the scope labels the root `AGENTS.md` names.
 4. [Pre-push hook](#pre-push-hook): `.githooks/pre-push` and each suite's `prePush` commands.
 5. [Tests](#tests): `docs/testing.md` and the `rules` and `test-durations` checks in CI.
 6. [Releases](#releases): the release workflow from [RELEASES.md](RELEASES.md), for a repository that publishes.
-7. [Repository settings](#repository-settings): the default branch's ruleset, applied by the owner.
+7. [Repository settings](#repository-settings): the default branch's ruleset, applied and verified.
 8. [Tracker](#tracker): one Kanvil project linked to the repository, with its scope labels.
