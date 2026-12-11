@@ -85,6 +85,9 @@ Organisation secrets, visible to the app repositories only:
 | `APP_STORE_CONNECT_ISSUER_ID` | all four |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | all four |
 
+Every app uses this one App Store Connect key, for its releases and for `ios-testflight-public`. The key's role is App
+Manager. A Developer key can still release an app, but Apple refuses it when it adds a build to an external group.
+
 The team identifier is read from the certificate, so no secret holds it. A repository or environment secret with the
 same name overrides the organisation's; delete such copies once an app has moved to these actions. Keep the publishing
 job in a `testflight` environment limited to the release branch as its deployment gate.
@@ -202,8 +205,13 @@ Makes the TestFlight build a release uploaded available to public testers:
    processing state when Apple has not processed it as `VALID`;
 2. finds the app's TestFlight group with exactly that name. It fails when there is none or it is an internal group: the
    external group, with its public link, is created in App Store Connect first;
-3. adds the build to the group, unless it is there already;
+3. adds the build to the group, unless it is there already. Apple marks a build `VALID` before it is ready for external
+   testing, so the action first reads the build's external testing state. If that state is not yet
+   `READY_FOR_BETA_SUBMISSION` (or a later state), the action fails, names the state and says to run it again;
 4. submits the build for Beta App Review, unless a submission for it already exists.
+
+Both writes need a key with the App Manager or Admin role ([Secrets](#secrets)). When Apple answers 403, the action
+fails, says that the key's role is the cause and names the role needed.
 
 Running it again for the same version therefore sends nothing twice. It does not wait for Apple's verdict. Its job
 summary names the version, the build number, the group and the review state. The workflow that runs it, and the

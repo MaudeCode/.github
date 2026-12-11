@@ -181,7 +181,7 @@ const refuse = (data, refused) => {
 };
 
 /** App Store Connect for one app, its TestFlight builds and the uploads behind them. */
-function testflight({ builds = [], uploads = [], files = {}, versions = [], processing = 1, outcome = "VALID", refused = /[✕⌘]/g, groups = [], members = [], submissions = [] } = {}) {
+function testflight({ builds = [], uploads = [], files = {}, versions = [], processing = 1, outcome = "VALID", refused = /[✕⌘]/g, groups = [], members = [], submissions = [], external = "READY_FOR_BETA_SUBMISSION", forbidden = [] } = {}) {
   const store = { builds, uploads, files, versions, localizations: [], polls: 0, groups, members, submissions };
   const matches = (row, query) => (!query["filter[cfBundleShortVersionString]"] || row.attributes.cfBundleShortVersionString === query["filter[cfBundleShortVersionString]"])
     && (!query["filter[cfBundleVersion]"] || row.attributes.cfBundleVersion === query["filter[cfBundleVersion]"]);
@@ -233,10 +233,14 @@ function testflight({ builds = [], uploads = [], files = {}, versions = [], proc
     },
   });
   for (const upload of uploads) store.files[upload.id] ??= [];
-  // Each upload's files, at /v1/buildUploads/<id>/buildUploadFiles.
+  // Each upload's files, at /v1/buildUploads/<id>/buildUploadFiles; each build's external state at /v1/builds/<id>/buildBetaDetail.
   const withFiles = async (method, location, body) => {
     const match = /^\/v1\/buildUploads\/([^/?]+)\/buildUploadFiles/.exec(location);
-    return match ? { data: store.files[match[1]] ?? [] } : api(method, location, body);
+    if (match) return { data: store.files[match[1]] ?? [] };
+    if (/^\/v1\/builds\/[^/?]+\/buildBetaDetail/.test(location)) return { data: { attributes: { externalBuildState: external } } };
+    // Apple's answer to a key whose role may not make this write, as a Developer key met it adding a build to a group.
+    if (forbidden.includes(`${method} ${location}`)) throw new Error(`App Store Connect ${method} ${location} failed: HTTP 403 The API key in use does not allow this request`);
+    return api(method, location, body);
   };
   return { api: withFiles, writes, store };
 }
@@ -323,6 +327,19 @@ test("making a release public fails, sending nothing, without an external group 
     assert.deepEqual(apple.writes, []);
   }
 });
+
+test("making a release public fails, sending nothing, until Apple has the build ready for external testing", async () => {
+  const apple = shipped({ external: "PROCESSING" });
+  await assert.rejects(makePublic(apple), /TestFlight build 1\.2\.0 \(5\) is PROCESSING for external testing, not yet READY_FOR_BETA_SUBMISSION\. Run this again once it is\./);
+  assert.deepEqual(apple.writes, []);
+});
+
+for (const write of publicWrites) {
+  test(`a key whose role Apple refuses for ${write} fails making a release public with the App Manager role it needs`, async () => {
+    await assert.rejects(makePublic(shipped({ forbidden: [write] })), (error) => error.message.includes("HTTP 403 The API key in use does not allow this request.")
+      && error.message.endsWith("The App Store Connect key's role is the cause: this needs App Manager or Admin, and a Developer key, enough for a release, is refused."));
+  });
+}
 
 /** An IPA as `unzip` lays it out: each bundle's Info.plist and embedded profile, written as XML. */
 function ipaRunner({ bundles, codesign = true }) {
