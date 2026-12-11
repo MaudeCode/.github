@@ -275,7 +275,9 @@ external TestFlight group and submits it for Beta App Review. Dispatching it aga
 twice.
 
 The external group, its public link, the Test Information and the review contact details are set up once per app in
-App Store Connect beforehand.
+App Store Connect beforehand. The `testflight` environment's App Store Connect key is the one key every iOS app uses for
+its releases as well, and its role is App Manager. Apple refuses a Developer key here, even though that role is enough
+for a release.
 
 The GitHub Scheduler recognises this workflow by its file name and its run title, `TestFlight Public <tag>`, and offers
 it for each released version on its Releases page. From a terminal:
