@@ -16,7 +16,8 @@ including top-level comments. The action neither judges fixes nor resolves threa
 The [workflow](workflow.yml.template) runs trusted code from the default branch without checking out PR contents.
 The pull request event records its number and SHA in the run name. The gate uses the latest matching run's creation
 time as the boundary for commands. Keep the workflow filename, run name and triggers together. A maintainer's
-command wakes the gate through `issue_comment`. The action reads the current PR from GitHub, checks evidence
+command wakes the gate through `issue_comment`. A read-only job validates the command and writer before
+it can join the PR queue. Head events skip that job. The action reads the current PR from GitHub, checks evidence
 again while waiting, and posts the `Review Gate` commit status to the PR head. The workflow job runs on the
 base branch, so its own success cannot stand in for the head status.
 
@@ -25,6 +26,7 @@ base branch, so its own success cannot stand in for the head status.
   completed code review on the full head SHA. The separate security review has its own status.
   CodeRabbit can also report explicit completion through its [check or commit status](https://docs.coderabbit.ai/pr-reviews/status-check).
 - An explicit rate limit excuses only that reviewer. If both are limited, the review wait ends immediately.
+  An edited CodeRabbit OSS limit notice must name the exact head and follow any manual request.
   A generic green, skipped or neutral check does not establish completion.
 - The earliest eligible Codex request sets one deadline for both bots. After ten minutes, requested reviews
   still pending are recorded as timed out. Repeating a request or rerunning a job cannot extend the deadline.
