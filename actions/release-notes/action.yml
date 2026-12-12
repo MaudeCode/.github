@@ -14,7 +14,7 @@ inputs:
     description: With render, the full SHA of the commit being released.
     default: ""
   base:
-    description: With check, the commit the change is compared with, such as the base output of ci-suites.
+    description: With check, the base commit. With render, limit TestFlight text to changes since this build commit. Markdown stays cumulative.
     default: ""
   head:
     description: With check, the change's last commit, such as github.event.pull_request.head.sha.

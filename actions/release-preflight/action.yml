@@ -1,6 +1,9 @@
 name: Release preflight
 description: Refuse a release that is not a dispatch on the default branch, of a commit on it after the last release, under an unused later version.
 inputs:
+  rebuild:
+    description: Verify a new TestFlight build of the latest stable version at the supplied default branch head.
+    default: "false"
   tag:
     description: The version to release, vX.Y.Z with an optional prerelease.
     required: true
@@ -18,6 +21,8 @@ inputs:
     description: Token that can read the repository.
     default: ${{ github.token }}
 outputs:
+  previous-build:
+    description: Previous published commit for a rebuild, otherwise empty.
   tag:
     description: The version tag, such as v1.2.3.
   version:

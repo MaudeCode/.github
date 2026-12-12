@@ -1,0 +1,29 @@
+name: TestFlight release build
+description: Resolve a version's current TestFlight commit, or record a processed rebuild without moving its tag.
+inputs:
+  tag:
+    description: Released version tag.
+    required: true
+  sha:
+    description: Processed commit to record. Omit for a read-only lookup.
+    default: ""
+  previous:
+    description: Current commit from release-preflight's previous-build output.
+    default: ""
+  number:
+    description: Processed TestFlight build number to record.
+    default: ""
+  notes:
+    description: Cumulative release Markdown to publish with the build record.
+    default: ""
+  token:
+    description: The workflow token with contents read access for lookup or write access for recording.
+    default: ${{ github.token }}
+outputs:
+  sha:
+    description: Commit to promote for this version.
+  number:
+    description: Latest replacement build number, empty for the original release.
+runs:
+  using: node24
+  main: index.js

@@ -58,6 +58,12 @@ test("a release's notes are the fragments added since the last release, grouped 
   assert.equal(result.count, 3);
 });
 
+test("rebuilds keep cumulative Markdown but send testers just the changes since the previous build", () => {
+  const result = render(git, { tag: "v1.1.0", sha: commits.later, directory: "changelog.d", base: commits.candidate });
+  assert.match(result.markdown, /A new thing/);
+  assert.equal(result.text, "New\n- A later thing <b>.\n\nFixed\n- A later fix.");
+});
+
 test("a prerelease's notes count from the prerelease before it", () => {
   const result = notes("v1.1.0-rc.2", "skipped");
   assert.equal(result.previous, "v1.1.0-rc.1");

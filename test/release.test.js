@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { compareVersions, createTag, earlierCommitRefusal, freeze, parseChecks, parseVersion, passedChecks, refusal, versionTags } = require("../lib/release.js");
+const { compareVersions, createTag, releaseBuild, earlierCommitRefusal, freeze, parseChecks, parseVersion, passedChecks, refusal, versionTags } = require("../lib/release.js");
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -25,6 +25,38 @@ test("a release is a dispatch on the default branch, under an unused later versi
     [{ tag: "v1.2.0-rc.1" }, /does not come after v1\.2\.1/],
     [{ tag: "v1.1.9" }, /does not come after v1\.2\.1/],
   ]) assert.match(refusal({ ...release, ...change }), reason, JSON.stringify(change));
+});
+
+test("only an explicit rebuild may select the latest stable tag at the dispatched head", () => {
+  const input = { ...release, tag: "v1.2.1", rebuild: true };
+  assert.equal(refusal(input), null);
+  for (const change of [{ sha: "" }, { sha: OTHER }, { tag: "v1.2.0" }, { tag: "v1.3.0" },
+    { tag: "v1.3.0-rc.1", tags: ["v1.3.0-rc.1"] }]) assert.ok(refusal({ ...input, ...change }));
+});
+
+test("promotion resolves the processed replacement and a stale publisher cannot undo it", async () => {
+  const tag = "v1.2.1";
+  const repo = repository({ [tag]: { type: "commit", sha: SHA } });
+  let body = "First release";
+  const api = async (method, path, payload) => {
+    if (method === "GET" && path === "/releases/tags/" + tag) return { status: 200, data: { id: 42, body } };
+    if (method === "PATCH" && path === "/releases/42") {
+      body = payload.body;
+      return { status: 200, data: { body } };
+    }
+    if (path === "/compare/" + SHA + "..." + OTHER) return { status: 200, data: { status: "ahead" } };
+    return repo.api(method, path, payload);
+  };
+  assert.equal((await releaseBuild(api, { tag })).sha, SHA);
+  await assert.rejects(releaseBuild(api, { tag, candidate: SHA }), /newer commit/);
+  assert.equal((await releaseBuild(api, { tag, candidate: OTHER })).sha, SHA);
+  const update = { tag, previous: SHA, sha: OTHER, number: "2", notes: "All fixes" };
+  await releaseBuild(api, update);
+  await releaseBuild(api, update);
+  assert.match(body, /All fixes/);
+  assert.deepEqual(await releaseBuild(api, { tag }), { sha: OTHER, number: "2" });
+  await assert.rejects(releaseBuild(api, { ...update, sha: "c".repeat(40) }), /changed/);
+  assert.equal(repo.tags[tag].sha, SHA);
 });
 
 test("versions order by Semantic Versioning precedence", () => {
