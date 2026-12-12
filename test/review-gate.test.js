@@ -113,6 +113,27 @@ test("missing Rabbit request cannot time out on a skipped, unrelated or stale gr
   assert.equal(result.state, "success");
 });
 
+test("a fresh Codex receipt needs the bot's completed code review for the full head", async t => {
+  const f = fixture(t, 620);
+  f.reviews.push(reviewed(rabbit));
+  const summary = (commit_sha, status) => ({
+    user: codex, created_at: at(-100), updated_at: at(4),
+    body: "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 " +
+      JSON.stringify({ code_review: { commit_sha, status }, security_review: { status: "running" } }) + " -->",
+  });
+  const receipt = { user: codex, created_at: at(3),
+    body: "<!-- codex-review-receipt:v1 -->\n\nCodex Review: No issues.\n\n**Reviewed commit:** `aaaaaaaaaa`" };
+  f.comments.push(summary(sha, "completed"), { ...receipt, user: owner }, { ...receipt, created_at: at(0) });
+  assert.equal((await f.run()).description, "Codex: timed out, CodeRabbit: completed");
+  f.comments.push(receipt);
+  f.comments[1] = summary("a".repeat(10) + "b".repeat(30), "completed");
+  assert.match((await f.run()).description, /Codex: timed out/);
+  f.comments[1] = summary(sha, "running");
+  assert.match((await f.run()).description, /Codex: timed out/);
+  f.comments[1] = summary(sha, "completed");
+  assert.equal((await f.run()).description, "Codex: completed, CodeRabbit: completed");
+});
+
 test("ignore stale reviews, pre-request reactions and false quota signals", async t => {
   const f = fixture(t, 602);
   f.comments.push({ ...limit, user: owner }, { ...limit, created_at: at(0) }, { ...limit, body: "> " + limit.body });

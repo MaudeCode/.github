@@ -21,6 +21,8 @@ again while waiting, and posts the `Review Gate` commit status to the PR head. T
 base branch, so its own success cannot stand in for the head status.
 
 - A submitted review on the head or a fresh Codex thumbs-up on the PR body after the request counts.
+  A new Codex receipt also counts when its commit matches and the bot's updated summary confirms the
+  completed code review on the full head SHA. The separate security review has its own status.
   CodeRabbit can also report explicit completion through its [check or commit status](https://docs.coderabbit.ai/pr-reviews/status-check).
 - An explicit rate limit excuses only that reviewer. If both are limited, the review wait ends immediately.
   A generic green, skipped or neutral check does not establish completion.
