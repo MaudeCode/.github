@@ -1,0 +1,9 @@
+name: Review Gate
+description: Publish the review outcome for the current pull request head without checking out its code.
+inputs:
+  token:
+    description: GitHub token with statuses write and actions, checks, issues and pull requests read.
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: index.js
