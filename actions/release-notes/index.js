@@ -21,7 +21,7 @@ run(async () => {
     return;
   }
   if (env.INPUT_MODE !== "render") throw new Error('mode is "render" or "check".');
-  const notes = render(git, { tag: need("tag"), sha: need("sha"), directory });
+  const notes = render(git, { tag: need("tag"), sha: need("sha"), base: env.INPUT_BASE?.trim(), directory });
   const since = notes.previous ? `since ${notes.previous}` : "in the repository";
   const delimiter = `notes-${randomUUID()}`;
   appendFileSync(env.GITHUB_OUTPUT, `count=${notes.count}\n${["text", "markdown"].map((name) => `${name}<<${delimiter}\n${notes[name]}\n${delimiter}\n`).join("")}`);

@@ -265,6 +265,25 @@ and saying how many. `markdown` goes above GitHub's generated list in the releas
 
 Both are empty when no fragment since the last release has an entry, and the release publishes without them.
 
+## Publishing another TestFlight build
+
+A repository can opt in by adding a boolean `rebuild` dispatch input, default false, to its serialized release
+workflow. Give the run the title `Rebuild vX.Y.Z` for this path. Pass the input to `release-preflight` alongside
+`tag` and `sha`. A rebuild requires the latest stable tag, its GitHub release and the explicit default-branch
+head at dispatch. The commit must advance the last processed build. A closed Apple version still fails the
+normal build-number check.
+
+Keep the usual checks, freeze and signing steps. Pass `previous-build` to `release-notes` as `base` so testers
+see just the new changes. Bundle its cumulative Markdown. After processing, skip tag creation and call
+`ios-release-build` with `tag`, `sha`, `previous` (the preflight commit for the previous build), `number` and
+`notes` (the cumulative Markdown). This updates the existing release body and its trailing build record in
+one write. Preserve that comment when editing notes. Retry a failed publishing job with the same inputs.
+Rebuild the changelog when its contents change, even when the version is unchanged.
+
+Public distribution remains separate. Call `ios-release-build` with only `tag` and pass its `sha` output to
+`ios-testflight-public`. It resolves the original tag until a replacement has been recorded. Serialize promotion
+with publication so an earlier build cannot be selected while a replacement is being recorded.
+
 ## Making a release public on TestFlight
 
 An iOS app's release stops at a processed TestFlight build that only its internal groups see. Making that build
