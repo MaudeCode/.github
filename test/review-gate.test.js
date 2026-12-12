@@ -240,3 +240,67 @@ test("a successful prior round cannot satisfy a reopened pull request", async t 
   });
   assert.equal((await f.run()).description, "Codex: rate-limited, CodeRabbit: completed");
 });
+
+function correction(t) {
+  const f = fixture(t);
+  const comment = { ...command("codex"), body: `Review Gate verified ${sha} after ${old}` };
+  f.comments.splice(0, 1, comment);
+  const status = { context: "Review Gate", creator: { login: "github-actions[bot]", type: "Bot" },
+    description: "Codex: completed, CodeRabbit: timed out", state: "success",
+    target_url: "https://github.com/example/repo/actions/runs/72", created_at: at(-12) };
+  const run = { path: ".github/workflows/review-gate.yml", event: "issue_comment", display_title: "Review Gate #8 at request" };
+  f.rows[`/commits/${old}/statuses`] = [status];
+  f.rows["/actions/runs/72"] = run;
+  return { ...f, comment, status, source: run };
+}
+
+test("a maintainer can verify a correction after a terminal round on this PR without requesting more bots", async t => {
+  const f = correction(t);
+  const result = await f.run({ issue: { number: 8, pull_request: {} }, comment: f.comment });
+  assert.equal(result?.state, "success");
+  assert.match(result.description, /verified locally/i);
+  assert.equal((await f.run()).state, "success");
+  f.comments.push(command("codex", 2), command("coderabbitai", 3));
+  f.reviews.push(reviewed(codex), reviewed(rabbit));
+  assert.equal((await f.run()).description, "Codex: completed, CodeRabbit: completed");
+});
+
+test("local verification covers a missing Rabbit request while respecting the current Codex deadline", async t => {
+  const f = correction(t);
+  f.comments.push(command("codex", 2));
+  t.mock.method(timers, "setTimeout", async ms => t.mock.timers.tick(ms));
+  const result = await f.run();
+  assert.equal(result.state, "success");
+  assert.equal(result.description, "Codex: timed out, CodeRabbit: verified locally");
+});
+
+test("a correction requires a fresh standalone writer confirmation for this exact head", async t => {
+  const f = correction(t);
+  f.rows["/collaborators/guest/permission"] = { permission: "read" };
+  for (const patch of [
+    { user: { type: "User", login: "guest" } }, { updated_at: at(3) }, { created_at: at(-1), updated_at: at(-1) },
+    { body: f.comment.body.replace(sha, old) }, { body: "> " + f.comment.body },
+  ]) {
+    f.comments[0] = { ...f.comment, ...patch };
+    assert.equal((await f.run()).state, "pending");
+  }
+});
+
+test("another PR, a copied status or a local verification cannot stand in for the original round", async t => {
+  const f = correction(t);
+  for (const patch of [
+    { display_title: "Review Gate #18 at request" }, { path: ".github/workflows/other.yml" },
+    { event: "pull_request_target", display_title: `Review Gate #8 at ${sha}` },
+  ]) {
+    f.rows["/actions/runs/72"] = { ...f.source, ...patch };
+    assert.equal((await f.run()).state, "pending");
+  }
+  f.rows["/actions/runs/72"] = f.source;
+  for (const patch of [
+    { creator: owner }, { state: "pending" }, { target_url: "https://github.com/another/repo/actions/runs/72" },
+    { description: "Verified locally" }, { description: "Codex: completed" }, { created_at: at(2) },
+  ]) {
+    f.rows[`/commits/${old}/statuses`] = [{ ...f.status, ...patch }];
+    assert.equal((await f.run()).state, "pending");
+  }
+});

@@ -9,7 +9,7 @@ inputs:
     default: ${{ github.token }}
 outputs:
   authorized:
-    description: Whether the comment is a standalone review request from a repository writer.
+    description: Whether the comment is a review request or correction confirmation from a repository writer.
 runs:
   using: node24
   main: index.js

@@ -1,13 +1,27 @@
 # Review Gate
 
-A maintainer requests review with a standalone `@codex review` PR comment after each push. For public
+A maintainer requests review with a standalone `@codex review` PR comment on the initial head. For public
 `MaudeCode/talaria`, `xenonbrowser/browser`, `xenonbrowser/sync` and `xenonbrowser/design`, also request
 `@coderabbitai review` separately if CodeRabbit hasn't started automatically. A manual-trigger prompt needs a request.
 Only unedited commands from users with write, maintain or admin access count. The action never posts commands,
 adds repository access or enables paid services.
 
-The factory requests reviews initially and after a verified P0/P1 fix. For other correction pushes a maintainer
-must request review on the new head. The gate stays pending without a request, even after the timeout.
+The factory decides whether a verified P0/P1 needs one additional review. The number of fixes is unlimited.
+Before pushing the first correction, record the SHA of a successful bot round on this PR. After verifying
+each correction locally and checking for outstanding findings, the agent posts one standalone comment
+with both full commit SHAs, replacing the placeholders below.
+
+```text
+Review Gate verified CURRENT_SHA after REVIEWED_SHA
+```
+
+Use the original bot round again on later corrections. A local confirmation never counts as a bot round.
+The gate validates the writer, current head and event boundary, then checks the earlier Actions status,
+its workflow run and PR number, and the required reviewer outcomes. It reports local verification explicitly.
+Existing Codex requests still run to their normal deadline. Missing evidence stays pending. The agent
+checks the status on the current head and corrects any missing or stale evidence without asking for permission.
+This statement is the maintainer's attestation. The gate does not execute local tests or replace required CI.
+
 A separate GitHub rule requires resolution of review conversations. Humans and agents still assess findings,
 including top-level comments. The action neither judges fixes nor resolves threads.
 
