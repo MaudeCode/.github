@@ -30,6 +30,7 @@ test("a release is a dispatch on the default branch, under an unused later versi
 test("only an explicit rebuild may select the latest stable tag at the dispatched head", () => {
   const input = { ...release, tag: "v1.2.1", rebuild: true };
   assert.equal(refusal(input), null);
+  assert.equal(refusal({ ...input, tags: [...input.tags, "v1.3.0-rc.1"] }), null);
   for (const change of [{ sha: "" }, { sha: OTHER }, { tag: "v1.2.0" }, { tag: "v1.3.0" },
     { tag: "v1.3.0-rc.1", tags: ["v1.3.0-rc.1"] }]) assert.ok(refusal({ ...input, ...change }));
 });
@@ -57,6 +58,9 @@ test("promotion resolves the processed replacement and a stale publisher cannot 
   assert.deepEqual(await releaseBuild(api, { tag }), { sha: OTHER, number: "2" });
   await assert.rejects(releaseBuild(api, { ...update, sha: "c".repeat(40) }), /changed/);
   assert.equal(repo.tags[tag].sha, SHA);
+  body = "";
+  await releaseBuild(api, { ...update, notes: "" });
+  assert.deepEqual(await releaseBuild(api, { tag }), { sha: OTHER, number: "2" });
 });
 
 test("versions order by Semantic Versioning precedence", () => {
