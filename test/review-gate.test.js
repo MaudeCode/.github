@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const timers = require("node:timers/promises");
-const { reviewGate } = require("../lib/review-gate.js");
+const { reviewGate, authorizeRequest } = require("../lib/review-gate.js");
 
 const sha = "a".repeat(40);
 const old = "b".repeat(40);
@@ -61,6 +61,33 @@ test("corrections block until a fresh maintainer command, even after the timeout
   assert.equal((await f.run()).state, "pending");
   f.comments.push(command("codex", 999));
   assert.equal((await f.run({ issue: { number: 8, pull_request: {} }, comment: f.comments.at(-1) })).state, "success");
+});
+
+test("only a standalone maintainer request can enter the PR queue", async t => {
+  const f = fixture(t);
+  f.rows["/collaborators/guest/permission"] = { permission: "read" };
+  const comment = { ...command("codex"), body: "\n@codex review  " };
+  const authorized = patch => authorizeRequest(f.api, { ...comment, ...patch });
+  assert.equal(await authorized({}), true);
+  assert.equal(await authorized({ body: "  @CodeRabbitAI review\n" }), true);
+  assert.equal(await authorized({ body: "I saw @codex review" }), false);
+  assert.equal(await authorized({ updated_at: at(5) }), false);
+  assert.equal(await authorized({ user: { ...owner, login: "guest" } }), false);
+  assert.deepEqual(f.posted, []);
+});
+
+test("an edited OSS quota notice must identify the current head and follow the Rabbit request", async t => {
+  const f = fixture(t, 650);
+  f.comments.push(command("coderabbitai", 3));
+  f.checks.push({ ...check, conclusion: "skipped", output: { title: "Review skipped" } });
+  const notice = (head, updated_at, user = rabbit) => ({ user, created_at: at(-1), updated_at,
+    body: "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n" +
+      "> [!WARNING]\n> ## Review limit reached\n> You've used all free OSS reviews for now.\n" +
+      `> Reviewing files that changed from the base of the PR and between ${old} and ${head}.` });
+  f.comments.push(notice(old, at(5)), notice(sha, at(2)), notice(sha, at(5), owner));
+  assert.equal((await f.run()).description, "Codex: timed out, CodeRabbit: timed out");
+  f.comments.push(notice(sha, at(5)));
+  assert.equal((await f.run()).description, "Codex: timed out, CodeRabbit: rate-limited");
 });
 
 test("both explicit rate limits end the round immediately without approval", async t => {
