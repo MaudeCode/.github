@@ -175,7 +175,10 @@ test("require Rabbit only on the selected public repositories", async t => {
   const f = fixture(t, 700);
   f.reviews.push(reviewed(codex));
   for (const [full_name, visibility, state] of [
-    ["kiliantyler/xenon-sync", "public", "pending"], ["kiliantyler/xenon-browser", "public", "pending"],
+    ["xenonbrowser/browser", "public", "pending"], ["xenonbrowser/sync", "public", "pending"],
+    ["XenonBrowser/design", "public", "pending"], ["xenonbrowser/design", "private", "success"],
+    ["xenonbrowser/browser", "internal", "success"], ["xenonbrowser/other", "public", "success"],
+    ["kiliantyler/xenon-sync", "public", "success"], ["kiliantyler/xenon-browser", "public", "success"],
     ["MaudeCode/talaria", "private", "success"], ["MaudeCode/talaria-relay", "private", "success"],
     ["another/talaria", "public", "success"],
   ]) {

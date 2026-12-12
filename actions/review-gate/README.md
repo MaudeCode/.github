@@ -1,7 +1,7 @@
 # Review Gate
 
 A maintainer requests review with a standalone `@codex review` PR comment after each push. For public
-`MaudeCode/talaria`, `kiliantyler/xenon-browser` and `kiliantyler/xenon-sync`, also request
+`MaudeCode/talaria`, `xenonbrowser/browser`, `xenonbrowser/sync` and `xenonbrowser/design`, also request
 `@coderabbitai review` separately if CodeRabbit hasn't started automatically. A manual-trigger prompt needs a request.
 Only unedited commands from users with write, maintain or admin access count. The action never posts commands,
 adds repository access or enables paid services.
