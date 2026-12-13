@@ -10,9 +10,6 @@ manual run.
 Every MaudeCode repository sets up CI this way. A new repository starts with it. An existing one moves to it in the
 change that next touches its CI.
 
-Repositories using the [Review Gate](actions/review-gate/README.md) also require review evidence on each PR head
-and resolved review conversations. A separate ruleset keeps these requirements independent of suite selection.
-
 ## The contract
 
 1. **One suites file.** `.github/ci-suites.json` names the repository's suites and the rules that route paths to them:
