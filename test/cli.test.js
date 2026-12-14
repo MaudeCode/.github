@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
-const { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
+const { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const { test } = require("node:test");
@@ -118,4 +118,113 @@ test("hooks/pre-push runs the installed command, and fails with the install comm
   const installed = run();
   assert.equal(installed.status, 3);
   assert.equal(installed.stdout, `pre-push origin url\n${branch}`);
+});
+
+test("maudecode-ci pre-push strips Git local env vars for prePush commands while keeping other variables", (t) => {
+  const { root, git } = repository(t);
+  const { root: nested } = repository(t);
+  const outFile = join(root, "env.out");
+  write(root, {
+    ".github/ci-suites.json": JSON.stringify({
+      suites: {
+        check: {
+          prePush: [
+            'cd "$INPUT_NESTED" && printf \'%s\\0\' "$(git rev-parse --git-dir)" "${GIT_DIR+set}" "${GIT_INDEX_FILE+set}" "${GIT_CONFIG_PARAMETERS+set}" "$PATH" "$HOME" "$INPUT_KEEP" > "$INPUT_OUT"',
+          ],
+        },
+      },
+      rules: [{ paths: ["**"], suites: ["check"] }],
+    }),
+  });
+  git("add", ".");
+  git("commit", "-qm", "init");
+  const head = git("rev-parse", "HEAD").trim();
+  const home = process.env.HOME ?? tmpdir();
+  const ran = spawnSync(process.execPath, [BIN, "pre-push", "origin", "url"], {
+    cwd: root,
+    encoding: "utf8",
+    input: `refs/heads/main ${head} refs/heads/main ${ZERO}\n`,
+    env: {
+      ...process.env,
+      HOME: home,
+      INPUT_KEEP: "kept",
+      INPUT_NESTED: nested,
+      INPUT_OUT: outFile,
+      GIT_DIR: join(root, ".git"),
+      GIT_INDEX_FILE: join(root, ".git", "index"),
+      GIT_CONFIG_PARAMETERS: "'user.name=Hook'",
+    },
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  const [gitDir, hasGitDir, hasGitIndex, hasGitConfig, seenPath, seenHome, seenKeep] = readFileSync(outFile, "utf8").split("\0");
+  assert.equal(realpathSync(resolve(nested, gitDir)), realpathSync(join(nested, ".git")));
+  assert.equal(hasGitDir, "");
+  assert.equal(hasGitIndex, "");
+  assert.equal(hasGitConfig, "");
+  assert.equal(seenPath, process.env.PATH);
+  assert.equal(seenHome, home);
+  assert.equal(seenKeep, "kept");
+});
+
+test("git push from a linked worktree passes when a prePush command runs git in a nested clone", (t) => {
+  const base = mkdtempSync(join(tmpdir(), "maudecode-ci-wt-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const cleanEnv = { ...process.env };
+  for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).split(/\r?\n/)) {
+    if (name) delete cleanEnv[name];
+  }
+  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: cleanEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+  const { root: dep, git: depGit } = repository(t);
+  write(dep, { "dep.txt": "nested\n" });
+  depGit("add", ".");
+  depGit("commit", "-qm", "dep");
+  const depSha = depGit("rev-parse", "HEAD").trim();
+
+  const remote = join(base, "remote.git");
+  const mainRepo = join(base, "main");
+  const worktree = join(base, "worktree");
+  const checkout = join(base, "checkout");
+  mkdirSync(remote);
+  git(remote, "init", "--bare", "-q", "-b", "main");
+
+  git(base, "clone", "-q", remote, mainRepo);
+  git(mainRepo, "config", "user.email", "ci@example.com");
+  git(mainRepo, "config", "user.name", "CI");
+  git(mainRepo, "config", "commit.gpgsign", "false");
+  git(mainRepo, "config", "core.hooksPath", ".githooks");
+  mkdirSync(join(mainRepo, ".githooks"));
+  copyFileSync(HOOK, join(mainRepo, ".githooks", "pre-push"));
+  chmodSync(join(mainRepo, ".githooks", "pre-push"), 0o755);
+  write(mainRepo, {
+    ".github/ci-suites.json": JSON.stringify({
+      suites: {
+        ios: {
+          prePush: ['git clone -q "$INPUT_DEP" "$INPUT_CHECKOUT" && git -C "$INPUT_CHECKOUT" checkout -q "$INPUT_DEP_SHA"'],
+        },
+      },
+      rules: [{ paths: ["**"], suites: ["ios"] }],
+    }),
+  });
+  git(mainRepo, "add", ".");
+  git(mainRepo, "commit", "-qm", "init");
+  git(mainRepo, "push", "-q", "--no-verify", "-u", "origin", "main");
+  git(mainRepo, "remote", "set-head", "origin", "main");
+
+  git(mainRepo, "worktree", "add", "-q", "-b", "topic", worktree);
+  write(worktree, {
+    "node_modules/.bin/maudecode-ci": `#!/bin/sh\nexec "${process.execPath}" "${BIN}" "$@"\n`,
+    "app.swift": "let ok = true\n",
+  });
+  chmodSync(join(worktree, "node_modules/.bin/maudecode-ci"), 0o755);
+  git(worktree, "add", "app.swift");
+  git(worktree, "commit", "-qm", "change");
+
+  const pushed = spawnSync("git", ["push", "-u", "origin", "topic"], {
+    cwd: worktree,
+    encoding: "utf8",
+    env: { ...cleanEnv, INPUT_DEP: dep, INPUT_DEP_SHA: depSha, INPUT_CHECKOUT: checkout },
+  });
+  assert.equal(pushed.status, 0, `${pushed.stdout}\n${pushed.stderr}`);
+  assert.equal(readFileSync(join(checkout, "dep.txt"), "utf8"), "nested\n");
 });
