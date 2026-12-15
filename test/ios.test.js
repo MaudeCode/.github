@@ -479,6 +479,55 @@ test("the App Store Connect token is an ES256 JWT for the key, and other origins
   assert.equal(seen.length, 1);
 });
 
+/** App Store Connect through a `run.fetch` that gives one answer per request, in order; an Error answer is thrown. */
+function flakyApple(answers) {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const sent = [];
+  const waits = [];
+  const run = {
+    now: () => NOW,
+    sleep: async (ms) => { waits.push(ms); },
+    fetch: async (url, init) => {
+      sent.push(`${init.method} ${new URL(url).pathname}`);
+      const answer = answers.shift();
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+  const api = ios.appStoreConnect({ keyId: "KEY123", issuerId: "issuer", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }), run });
+  return { api, sent, waits };
+}
+const timedOut = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+
+test("a GET or PATCH that Apple stalls or sheds is sent again, and fails the job only after three tries", async () => {
+  const recovered = flakyApple([timedOut(), new Response("<html>Service Unavailable</html>", { status: 503 }), new Response('{"data":[{"id":"app"}]}')]);
+  assert.deepEqual(await recovered.api("GET", "/v1/apps"), { data: [{ id: "app" }] });
+  assert.deepEqual(recovered.sent, ["GET /v1/apps", "GET /v1/apps", "GET /v1/apps"]);
+  assert.equal(recovered.waits.length, 2);
+
+  const limited = flakyApple([new Response('{"errors":[]}', { status: 429 }), new Response('{"data":{}}')]);
+  assert.deepEqual(await limited.api("PATCH", "/v1/buildUploadFiles/file", { data: {} }), { data: {} });
+  assert.equal(limited.sent.length, 2);
+
+  const down = flakyApple([timedOut(), timedOut(), timedOut()]);
+  await assert.rejects(down.api("GET", "/v1/bundleIds"), /GET \/v1\/bundleIds failed after 3 attempts: The operation was aborted due to timeout/);
+  assert.equal(down.sent.length, 3);
+});
+
+test("a POST and a refused request are sent once", async () => {
+  const post = flakyApple([timedOut(), new Response('{"data":{}}')]);
+  await assert.rejects(post.api("POST", "/v1/buildUploads", { data: {} }), /POST \/v1\/buildUploads failed after 1 attempt: The operation was aborted/);
+  assert.deepEqual(post.sent, ["POST /v1/buildUploads"]);
+
+  const shed = flakyApple([new Response("", { status: 503 }), new Response('{"data":{}}')]);
+  await assert.rejects(shed.api("POST", "/v1/betaAppReviewSubmissions", { data: {} }), /POST \/v1\/betaAppReviewSubmissions failed: HTTP 503/);
+  assert.equal(shed.sent.length, 1);
+
+  const refused = flakyApple([new Response('{"errors":[{"detail":"No such app."}]}', { status: 404 }), new Response('{"data":[]}')]);
+  await assert.rejects(refused.api("GET", "/v1/apps/none"), /GET \/v1\/apps\/none failed: HTTP 404 No such app\./);
+  assert.equal(refused.sent.length, 1);
+});
+
 test("the post step removes what the main step recorded, from the runner's saved state, even with no keychain made", () => {
   const directory = temporary();
   const profile = path.join(temporary(), "UUID-1.mobileprovision");
