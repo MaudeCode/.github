@@ -25,7 +25,8 @@ change that next touches its CI.
        { "paths": ["web/convex/**/*.test.ts"], "suites": ["web"] },
        { "paths": ["protocol/**"], "suites": ["web", "cli"] },
        { "paths": ["web/**"], "suites": ["web"] },
-       { "paths": [".github/workflows/ci.yml", ".github/ci-suites.json", "package.json", "pnpm-lock.yaml"], "suites": "*" }
+       { "paths": [".github/ci-suites.json"], "suites": [] },
+       { "paths": [".github/workflows/ci.yml", "package.json", "pnpm-lock.yaml"], "suites": "*" }
      ]
    }
    ```
@@ -36,6 +37,10 @@ change that next touches its CI.
    - `"suites": "*"` selects every suite, and `[]` selects none.
    - A path no rule matches selects every suite. So does a path with an empty, `.` or `..` segment.
    - A change selects the union of its paths' suites. A rename or a deletion counts under its old and its new path.
+   - A change to the suites file is routed by the file as it stands after the change and by the file at the base it
+     is compared with, and selects the union of both. A change never judges itself by rules it wrote, so it cannot
+     drop a suite the base's rules would run. The suites file needs no `"*"` rule of its own: route it to the suite that
+     tests the repository's routing, or to `[]`. When the base has no readable suites file, every suite runs.
    - Globs are `*`, `**` and literal text, matched with Node's `path.matchesGlob`. `*` and `**` do not match a name
      that starts with `.`, so name such paths literally, as in `.github/**`.
    - A rule naming a suite that is not in `suites`, a rule without `paths`, an unknown key, and a suite named `suites`
