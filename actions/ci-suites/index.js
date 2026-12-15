@@ -1,6 +1,6 @@
 "use strict";
 const { appendFileSync, readFileSync } = require("node:fs");
-const { resolve } = require("node:path");
+const { relative, resolve, sep } = require("node:path");
 const { github, run } = require("../../lib/release.js");
 const { gitIn, readConfig, route, summary } = require("../../lib/suites.js");
 
@@ -8,7 +8,8 @@ const { gitIn, readConfig, route, summary } = require("../../lib/suites.js");
 run(async () => {
   const env = process.env;
   const workspace = env.GITHUB_WORKSPACE ?? process.cwd();
-  const config = readConfig(resolve(workspace, env.INPUT_CONFIG));
+  const file = resolve(workspace, env.INPUT_CONFIG);
+  const config = readConfig(file);
   const api = github({ token: env.INPUT_TOKEN, repository: env.GITHUB_REPOSITORY, apiUrl: env.GITHUB_API_URL });
   const routed = await route(config, { git: gitIn(workspace), api }, {
     eventName: env.GITHUB_EVENT_NAME,
@@ -17,6 +18,7 @@ run(async () => {
     sha: env.GITHUB_SHA,
     runNumber: Number(env.GITHUB_RUN_NUMBER),
     workflowRef: env.GITHUB_WORKFLOW_REF,
+    configPath: relative(workspace, file).split(sep).join("/"),
   });
   const { selected } = routed.result;
   const flags = Object.keys(config.suites).map((name) => `${name}=${selected.includes(name)}\n`).join("");

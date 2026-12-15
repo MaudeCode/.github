@@ -50,11 +50,12 @@ test("a suites file that names an unknown suite, a rule without paths or an unkn
   ]) assert.throws(() => select({ ...config, ...change }, []), error, JSON.stringify(change));
 });
 
-/** A git that knows one merge base and the diffs between named commits; anything else fails like git. */
-function fakeGit(diffs, mergeBases = {}) {
+/** A git that knows merge bases, the diffs between named commits and files at commits; anything else fails like git. */
+function fakeGit(diffs, mergeBases = {}, files = {}) {
   return (args) => {
     const pair = args.slice(2).join(" ");
     if (args[0] === "merge-base" && mergeBases[pair]) return `${mergeBases[pair]}\n`;
+    if (args[0] === "show" && Object.hasOwn(files, args[1])) return files[args[1]];
     if (args[0] === "diff") {
       const range = args.slice(5, -1).join(" ");
       if (Object.hasOwn(diffs, range)) return diffs[range].map((path) => `${path}\0`).join("");
@@ -94,6 +95,25 @@ test("a push tests its diff from the newest earlier run that passed, skipping fa
   const routed = await route(config, { git: fakeGit({ "passed head": ["web/a.ts", "README.md"] }), api: runsApi(runs) }, push);
   assert.equal(routed.base, "passed");
   assert.deepEqual(routed.result.selected, ["web", "docs"]);
+});
+
+test("a change to the suites file is also routed by the file at its base, so its own rules cannot drop a suite", async () => {
+  const before = {
+    suites: { web: {}, tooling: {}, docs: {} },
+    rules: [{ paths: [".github/ci-suites.json"], suites: ["tooling"] }, { paths: ["web/**"], suites: ["web"] }, { paths: ["docs/**"], suites: ["docs"] }],
+  };
+  const after = { ...before, rules: before.rules.map((rule) => (rule.paths[0] === "web/**" ? { ...rule, suites: [] } : rule)) };
+  const event = { pull_request: { base: { sha: "main" }, head: { sha: "topic" } }, repository: { default_branch: "main" } };
+  const pr = { ...push, eventName: "pull_request", event, ref: "refs/pull/1/merge" };
+  const files = { "fork:.github/ci-suites.json": JSON.stringify(before) };
+
+  const weakened = await route(after, { git: fakeGit({ "fork topic": [".github/ci-suites.json", "web/a.ts"] }, { "main topic": "fork" }, files), api: runsApi([]) }, pr);
+  assert.deepEqual(weakened.result.selected, ["web", "tooling"]);
+  assert.match(summary(after, weakened), /\| web \| yes \| `web\/a\.ts` \| rules\[1\] \(web\/\*\*\), and at the base rules\[1\] \(web\/\*\*\) \|/);
+
+  const unread = await route(after, { git: fakeGit({ "fork topic": [".github/ci-suites.json"] }, { "main topic": "fork" }), api: runsApi([]) }, pr);
+  assert.deepEqual(unread.result.selected, ["web", "tooling", "docs"]);
+  assert.match(unread.result.why, /the suites file at fork could not be read/);
 });
 
 test("every suite runs when there is no change to read", async () => {
