@@ -114,6 +114,7 @@ test("a change to the suites file is also routed by the file at its base, so its
   const unread = await route(after, { git: fakeGit({ "fork topic": [".github/ci-suites.json"] }, { "main topic": "fork" }), api: runsApi([]) }, pr);
   assert.deepEqual(unread.result.selected, ["web", "tooling", "docs"]);
   assert.match(unread.result.why, /the suites file at fork could not be read/);
+  assert.equal(unread.base, "fork");
 });
 
 test("every suite runs when there is no change to read", async () => {
