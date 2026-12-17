@@ -16,6 +16,12 @@ inputs:
   base:
     description: With check, the base commit. With render, limit TestFlight text to changes since this build commit. Markdown stays cumulative.
     default: ""
+  testflight:
+    description: With render, start after the preceding version's last recorded TestFlight build.
+    default: "false"
+  token:
+    description: Repository read access for TestFlight build history.
+    default: ${{ github.token }}
   head:
     description: With check, the change's last commit, such as github.event.pull_request.head.sha.
     default: ""
@@ -26,6 +32,8 @@ inputs:
     description: The directory that holds the fragments.
     default: changelog.d
 outputs:
+  previous:
+    description: The tag or build SHA used as the start of the version changelog, empty for a first release.
   text:
     description: With render, the notes as plain text within TestFlight's 4000 characters; empty when there are none.
   markdown:

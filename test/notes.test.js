@@ -5,7 +5,7 @@ const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { dirname, join } = require("node:path");
 const { after, before, test } = require("node:test");
-const { check, format, parseFragment, render } = require("../lib/notes.js");
+const { check, format, parseFragment, render, renderTestFlight } = require("../lib/notes.js");
 
 // Real git, because which fragments a release has is git's answer: what a diff calls added, and which tags a commit
 // contains. The repository is built once and only read; it takes nothing from the host's git configuration.
@@ -44,6 +44,10 @@ before(() => {
   commit("unnoted", { "src/app.swift": "2", "README.md": "Read me." }, "v1.2.0");
   commit("skipped", { "src/app.swift": "3", "changelog.d/APP-11.json": JSON.stringify({ skip: "A rename inside the app." }) });
   commit("broken", { "changelog.d/APP-12.json": fragment(entry("Improved", "Faster.")) });
+  commit("original", { "src/version": "2" }, "v2.0.0");
+  commit("replacement", { "changelog.d/APP-20.json": fragment(entry("Added", "Shipped in build two.")) });
+  commit("next", { "changelog.d/APP-21.json": fragment(entry("Added", "New version.")) }, "v2.1.0");
+  commit("again", { "changelog.d/APP-22.json": fragment(entry("Fixed", "Rebuild fix.")) });
 });
 
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -62,6 +66,37 @@ test("rebuilds keep cumulative Markdown but send testers just the changes since 
   const result = render(git, { tag: "v1.1.0", sha: commits.later, directory: "changelog.d", base: commits.candidate });
   assert.match(result.markdown, /A new thing/);
   assert.equal(result.text, "New\n- A later thing <b>.\n\nFixed\n- A later fix.");
+});
+
+function publishedBuild(sha) {
+  return async (method, path) => {
+    assert.equal(method, "GET");
+    if (path === "/git/ref/tags/v2.0.0") return { status: 200, data: { object: { type: "commit", sha: commits.original } } };
+    assert.equal(path, "/releases/tags/v2.0.0");
+    return { status: 200, data: { body: sha ? `Notes\n<!-- testflight-build:2 ${sha} -->` : "Original notes" } };
+  };
+}
+
+test("the final build of the previous version bounds both the next release and its rebuilds", async () => {
+  const options = { tag: "v2.1.0", sha: commits.next, directory: "changelog.d" };
+  const api = publishedBuild(commits.replacement);
+  const first = await renderTestFlight(git, options, api);
+  assert.equal(first.previous, commits.replacement);
+  assert.equal(first.markdown, "### New\n\n- New version.\n");
+  assert.equal(first.text, "New\n- New version.");
+  const next = await renderTestFlight(git, { ...options, sha: commits.again, base: commits.next }, api);
+  assert.equal(next.markdown, first.markdown + "\n### Fixed\n\n- Rebuild fix.\n");
+  assert.equal(next.text, "Fixed\n- Rebuild fix.");
+  assert.equal(next.count, 2);
+});
+
+test("TestFlight notes accept a legacy release but refuse a marker outside the release range", async () => {
+  const options = { tag: "v2.1.0", sha: commits.next, directory: "changelog.d" };
+  const legacy = await renderTestFlight(git, options, publishedBuild());
+  assert.equal(legacy.markdown, render(git, options).markdown);
+  for (const invalid of [commits.first, commits.again]) {
+    await assert.rejects(renderTestFlight(git, options, publishedBuild(invalid)), /outside/);
+  }
 });
 
 test("a prerelease's notes count from the prerelease before it", () => {

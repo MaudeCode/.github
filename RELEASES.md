@@ -255,7 +255,7 @@ that selects no suite.
 
 The notes are the fragments added since the release before this one: for a release, the last release, so it also
 carries what its release candidates shipped; for a prerelease, the last tag of either kind; for a first release, every
-fragment. The job passes on two outputs. `text` is plain text for `ios-publish`'s `whats-new`
+fragment. `text` is plain text for `ios-publish`'s `whats-new`
 ([IOS.md](IOS.md#actionsios-publish)), kept within TestFlight's 4000 characters by leaving whole changes off the end
 and saying how many. `markdown` goes above GitHub's generated list in the release:
 
@@ -272,6 +272,12 @@ workflow. Give the run the title `Rebuild vX.Y.Z` for this path. Pass the input 
 `tag` and `sha`. A rebuild requires the latest stable tag, its GitHub release and the explicit default-branch
 head at dispatch. The commit must advance the last processed build. A closed Apple version still fails the
 normal build-number check.
+
+Set `testflight: true` on `release-notes` in render mode for both new versions and rebuilds, including
+internal previews. It reads the preceding version's last processed build from its GitHub release with
+`github.token` and uses that commit instead of the original tag. A release without a build marker keeps
+its tag as the boundary. An unreadable release, invalid marker or unrelated build fails the run. Use the
+`previous` output for any fallback that reads commit subjects. Other callers keep tag-based ranges.
 
 Keep the usual checks, freeze and signing steps. Pass `previous-build` to `release-notes` as `base` so testers
 see just the new changes. Bundle its cumulative Markdown. After processing, skip tag creation and call
@@ -366,7 +372,7 @@ uploads with a `variant`, or whose external group is not named `Public`, passes 
   same commit succeeds; at another commit it fails.
 
 - `actions/release-notes`: inputs `mode` (`render` or `check`), `tag` and `sha` for render, `base`, `head` and `paths`
-  for check, optional `directory` (`changelog.d` by default); outputs `text`, `markdown` and `count`. Needs a checkout
+  for check, optional `directory` (`changelog.d` by default); outputs `previous`, `text`, `markdown` and `count`. Needs a checkout
   with `fetch-depth: 0`. See [Release notes](#release-notes).
 - `actions/release-freeze`: inputs `mode` (`pull-request`, `start` or `end`), optional `workflow` (the release workflow's
   file name, `release.yml` by default); outputs `frozen` and `thawed`, the pull request numbers set each way. Needs
