@@ -1,9 +1,9 @@
 "use strict";
 const { randomUUID } = require("node:crypto");
 const { appendFileSync } = require("node:fs");
-const { run } = require("../../lib/release.js");
+const { github, run } = require("../../lib/release.js");
 const { gitIn } = require("../../lib/suites.js");
-const { check, render } = require("../../lib/notes.js");
+const { check, render, renderTestFlight } = require("../../lib/notes.js");
 
 run(async () => {
   const env = process.env;
@@ -21,10 +21,13 @@ run(async () => {
     return;
   }
   if (env.INPUT_MODE !== "render") throw new Error('mode is "render" or "check".');
-  const notes = render(git, { tag: need("tag"), sha: need("sha"), base: env.INPUT_BASE?.trim(), directory });
+  const options = { tag: need("tag"), sha: need("sha"), base: env.INPUT_BASE?.trim(), directory };
+  const notes = env.INPUT_TESTFLIGHT === "true"
+    ? await renderTestFlight(git, options, github({ token: need("token"), repository: env.GITHUB_REPOSITORY, apiUrl: env.GITHUB_API_URL }))
+    : render(git, options);
   const since = notes.previous ? `since ${notes.previous}` : "in the repository";
   const delimiter = `notes-${randomUUID()}`;
-  appendFileSync(env.GITHUB_OUTPUT, `count=${notes.count}\n${["text", "markdown"].map((name) => `${name}<<${delimiter}\n${notes[name]}\n${delimiter}\n`).join("")}`);
+  appendFileSync(env.GITHUB_OUTPUT, `previous=${notes.previous ?? ""}\ncount=${notes.count}\n${["text", "markdown"].map((name) => `${name}<<${delimiter}\n${notes[name]}\n${delimiter}\n`).join("")}`);
   appendFileSync(env.GITHUB_STEP_SUMMARY, notes.count ? `## Release notes\n\n${notes.markdown}` : `No release notes: no fragment ${since} has an entry.\n`);
   console.log(notes.count ? `${notes.count} release note${notes.count === 1 ? "" : "s"} ${since}:\n\n${notes.text}` : `No release notes: no fragment ${since} has an entry.`);
 });
