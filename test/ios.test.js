@@ -483,21 +483,25 @@ test("the App Store Connect token is an ES256 JWT for the key, and other origins
 function flakyApple(answers) {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const sent = [];
+  const tokens = [];
   const waits = [];
+  let now = NOW;
   const run = {
-    now: () => NOW,
-    sleep: async (ms) => { waits.push(ms); },
+    now: () => now,
+    sleep: async (ms) => { waits.push(ms); now += ms; },
     fetch: async (url, init) => {
       sent.push(`${init.method} ${new URL(url).pathname}`);
+      tokens.push(init.headers.authorization);
       const answer = answers.shift();
       if (answer instanceof Error) throw answer;
       return answer;
     },
   };
   const api = ios.appStoreConnect({ keyId: "KEY123", issuerId: "issuer", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }), run });
-  return { api, sent, waits };
+  return { api, sent, tokens, waits };
 }
 const timedOut = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+const unauthorized = () => new Response('{"errors":[{"detail":"Provide a properly configured and signed bearer token, and make sure that it has not expired."}]}', { status: 401 });
 
 test("a GET or PATCH that Apple stalls or sheds is sent again, and fails the job only after three tries", async () => {
   const recovered = flakyApple([timedOut(), new Response("<html>Service Unavailable</html>", { status: 503 }), new Response('{"data":[{"id":"app"}]}')]);
@@ -512,6 +516,43 @@ test("a GET or PATCH that Apple stalls or sheds is sent again, and fails the job
   const down = flakyApple([timedOut(), timedOut(), timedOut()]);
   await assert.rejects(down.api("GET", "/v1/bundleIds"), /GET \/v1\/bundleIds failed after 3 attempts: The operation was aborted due to timeout/);
   assert.equal(down.sent.length, 3);
+});
+
+test("a GET or PATCH that gets HTTP 401 re-signs its token and retries up to three times, while a POST fails on the first answer", async () => {
+  const recovered = flakyApple([
+    new Response('{"data":[{"id":"KF4G4B4V5S"}]}'),
+    unauthorized(),
+    new Response('{"data":[{"id":"profile"}]}'),
+  ]);
+  await recovered.api("GET", "/v1/bundleIds");
+  assert.deepEqual(await recovered.api("GET", "/v1/bundleIds/KF4G4B4V5S/profiles"), { data: [{ id: "profile" }] });
+  assert.deepEqual(recovered.sent, ["GET /v1/bundleIds", "GET /v1/bundleIds/KF4G4B4V5S/profiles", "GET /v1/bundleIds/KF4G4B4V5S/profiles"]);
+  assert.equal(recovered.tokens[1], recovered.tokens[0]);
+  assert.notEqual(recovered.tokens[2], recovered.tokens[1]);
+  assert.deepEqual(recovered.waits, [5_000]);
+
+  const patched = flakyApple([unauthorized(), new Response('{"data":{}}')]);
+  assert.deepEqual(await patched.api("PATCH", "/v1/betaBuildLocalizations/en", { data: {} }), { data: {} });
+  assert.deepEqual(patched.sent, ["PATCH /v1/betaBuildLocalizations/en", "PATCH /v1/betaBuildLocalizations/en"]);
+  assert.notEqual(patched.tokens[1], patched.tokens[0]);
+  assert.deepEqual(patched.waits, [5_000]);
+
+  const rejected = flakyApple([unauthorized(), unauthorized(), unauthorized()]);
+  await assert.rejects(
+    rejected.api("GET", "/v1/bundleIds/KF4G4B4V5S/profiles"),
+    /App Store Connect GET \/v1\/bundleIds\/KF4G4B4V5S\/profiles failed: HTTP 401 Provide a properly configured and signed bearer token/,
+  );
+  assert.equal(rejected.sent.length, 3);
+  assert.equal(new Set(rejected.tokens).size, 3);
+  assert.deepEqual(rejected.waits, [5_000, 10_000]);
+
+  const post = flakyApple([unauthorized(), new Response('{"data":{}}')]);
+  await assert.rejects(
+    post.api("POST", "/v1/buildUploads", { data: {} }),
+    /App Store Connect POST \/v1\/buildUploads failed: HTTP 401 Provide a properly configured and signed bearer token/,
+  );
+  assert.deepEqual(post.sent, ["POST /v1/buildUploads"]);
+  assert.deepEqual(post.waits, []);
 });
 
 test("a POST and a refused request are sent once", async () => {
