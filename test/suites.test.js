@@ -83,6 +83,14 @@ test("a pull request tests its diff from the merge base", async () => {
   assert.deepEqual(routed.result.selected, ["web", "cli"]);
 });
 
+test("a merge group tests its diff from the commit it lands on", async () => {
+  const event = { merge_group: { base_sha: "main", head_sha: "queued" }, repository: { default_branch: "main" } };
+  const run = { ...push, eventName: "merge_group", event, ref: "refs/heads/gh-readonly-queue/main/pr-1-main", sha: "queued" };
+  const routed = await route(config, { git: fakeGit({ "main queued": ["protocol/a.ts"] }), api: runsApi([]) }, run);
+  assert.equal(routed.base, "main");
+  assert.deepEqual(routed.result.selected, ["web", "cli"]);
+});
+
 test("a push tests its diff from the newest earlier run that passed, skipping failed and cancelled ones", async () => {
   const runs = [
     { run_number: 11, conclusion: "success", head_sha: "later" },

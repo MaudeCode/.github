@@ -227,12 +227,15 @@ test("preflight evaluates job conclusions and suites across job pages", async ()
 
 test("a pull request that changes a workflow file is frozen while a release runs, and thawed when the last one ends", async () => {
   /** Open pull requests by number, each with the files it changes, and the release runs going on, by id. */
-  const repository = (pulls, releases) => {
+  const repository = (pulls, releases, groups = {}) => {
     const statuses = {};
     const api = async (method, path, body) => {
       const files = /^\/pulls\/(\d+)\/files\?per_page=100$/.exec(path);
       if (files) return { status: 200, data: pulls[files[1]].map((filename) => ({ filename })) };
       if (path === "/pulls?state=open&per_page=100") return { status: 200, data: Object.keys(pulls).map((number) => ({ number: Number(number), head: { sha: `sha${number}` } })) };
+      if (path === "/git/matching-refs/heads/gh-readonly-queue/main/") return { status: 200, data: Object.keys(groups).map((sha) => ({ object: { sha } })) };
+      const group = /^\/compare\/main\.\.\.(\w+)$/.exec(path);
+      if (group) return { status: 200, data: { files: groups[group[1]].map((filename) => ({ filename })) } };
       const runs = /^\/actions\/workflows\/release\.yml\/runs\?event=workflow_dispatch&branch=main&status=(\w+)&per_page=20$/.exec(path);
       if (runs) return { status: 200, data: { workflow_runs: (releases[runs[1]] ?? []).map((id) => ({ id })) } };
       const status = /^\/statuses\/(\w+)$/.exec(path);
@@ -259,6 +262,19 @@ test("a pull request that changes a workflow file is frozen while a release runs
   assert.deepEqual(await pushed(2, { queued: [71] }), { frozen: [2], thawed: [] });
   assert.deepEqual(await pushed(2, {}), { frozen: [], thawed: [2] }, "no release is running");
   assert.deepEqual(await pushed(1, { in_progress: [71] }), { frozen: [], thawed: [1] }, "it changes no workflow file");
+  // A merge queue tests a commit of its own, so the status goes there: when it forms, and again when a release starts.
+  const groups = { app: ["src/app.ts"], flow: [".github/workflows/ci.yml"] };
+  const queued = async (sha, releases) => {
+    const { api, statuses } = repository({}, releases, groups);
+    await freeze(api, { ...on, mode: "pull-request", group: { base: "main", sha } });
+    return statuses;
+  };
+  assert.deepEqual(await queued("flow", { in_progress: [71] }), { flow: "failure" });
+  assert.deepEqual(await queued("flow", {}), { flow: "success" });
+  assert.deepEqual(await queued("app", { in_progress: [71] }), { app: "success" });
+  const testing = repository({}, {}, groups);
+  await freeze(testing.api, { ...on, mode: "start" });
+  assert.deepEqual(testing.statuses, { flow: "failure" });
   // A renamed workflow file counts by its old name too.
   const renamed = repository({ 4: [] }, { in_progress: [71] });
   const withRename = async (method, path, body) => (path.startsWith("/pulls/4/files") ? { status: 200, data: [{ filename: "old.yml", previous_filename: ".github/workflows/old.yml" }] } : renamed.api(method, path, body));

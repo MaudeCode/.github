@@ -3,14 +3,14 @@ description: Keep pull requests that change a workflow file from merging while a
 inputs:
   mode:
     description: >-
-      "pull-request" on a pull request's push (a pull_request_target workflow that checks out nothing) sets that pull request's status. "start" as a release's first job
-      freezes the open pull requests that change a workflow file. "end" as its last job, with if always(), thaws them.
+      "pull-request" on a pull request's push (a pull_request_target workflow that checks out nothing) sets that pull request's status, and on merge_group the queue's commit. "start" as a release's first job
+      freezes the open pull requests and merge groups that change a workflow file. "end" as its last job, with if always(), thaws them.
     required: true
   workflow:
     description: The release workflow's file name.
     default: release.yml
   token:
-    description: Token with statuses write, pull requests read and actions read on the repository.
+    description: Token with statuses write, and contents, pull requests and actions read on the repository.
     default: ${{ github.token }}
 outputs:
   frozen:
