@@ -57,6 +57,7 @@ change that next touches its CI.
      the head of the newest earlier push run that concluded `success`, among the last 50. A failed or cancelled run is
      no base, so a suite that failed runs again on the next push even when that push does not touch it. With no such
      run, every suite runs.
+   - A [merge queue's](#merge-queue) group runs the suites its diff from the commit it lands on reaches.
    - A manual run, a schedule, and any other event run every suite.
 4. **Concurrency.** No pull request run waits for another run. A pull request's first attempt gets a group of its own,
    and its `supersede` job cancels that pull request's older, unfinished runs of the workflow through the Actions API
@@ -230,6 +231,21 @@ A job that runs several suites runs when any of them is selected, and tells the 
 With `jobs`, a needed job it does not list, such as a lint job that always runs, must succeed. Without it, each suite
 runs in a job whose id is the suite's name, and every needed job besides the selected suites' may succeed or be
 skipped. Pass `jobs` when the workflow has jobs besides the router and the suites.
+
+## Merge queue
+
+Optional, for a repository with a suite too expensive to run on every push, such as a Mac build. The queue tests each
+pull request once, on the commit that will land, so that suite can skip ordinary pull request runs.
+
+- Add `merge_group` to the triggers of `ci.yml` and of `release-freeze.yml`. Both required checks must report on the
+  queue's commit, or the queue waits until its timeout.
+- Hold the expensive suite on `pull_request`: take it out of `suites` before it reaches `CI Gate`, as for a draft. Never
+  hold it on `merge_group`.
+- Any condition that means "not a pull request", such as a full regression on `main`, must also exclude `merge_group`.
+- Merge the workflow change first, then add the `merge_queue` rule to the `Protect main` ruleset. Set
+  `max_entries_to_build` to 1, so a pull request that fails or leaves the queue never wastes the builds behind it.
+- `gh pr merge` then adds the pull request to the queue and returns before it merges. Wait for the merge, and leave out
+  `--delete-branch`, which the queue refuses.
 
 ## The actions and the command
 

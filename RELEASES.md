@@ -48,7 +48,9 @@ version through it.
    of its own, on `pull_request_target`, runs `mode: pull-request` for every pull request, so one opened or pushed
    mid-release is caught and every pull request carries the status. It is `pull_request_target` because a fork's or
    Dependabot's `pull_request` run gets a read-only token and could not post a status; it checks out nothing, so it
-   never runs the pull request's code. List `release-freeze` as a required status check on the default branch.
+   never runs the pull request's code. With a [merge queue](CI.md#merge-queue), the same workflow also runs on
+   `merge_group`, and a starting release fails the queued commits that change a workflow file. List `release-freeze` as
+   a required status check on the default branch.
 7. **Publishes steps that can run again.** Re-running failed jobs, or dispatching the same version again from the same
    commit, must not fail on what an earlier attempt already published.
 8. **Tags last.** One final job, needing every publishing job, runs `release-tag` and then creates the GitHub release.
@@ -94,7 +96,7 @@ jobs:
   freeze:
     needs: preflight
     runs-on: ubuntu-24.04
-    permissions: { statuses: write, pull-requests: read, actions: read }
+    permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
       - uses: MaudeCode/.github/actions/release-freeze@<full commit SHA>
         with: { mode: start }
@@ -145,7 +147,7 @@ The release's last job:
     needs: [freeze, release]
     if: always()
     runs-on: ubuntu-24.04
-    permissions: { statuses: write, pull-requests: read, actions: read }
+    permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
       - uses: MaudeCode/.github/actions/release-freeze@<full commit SHA>
         with: { mode: end }
@@ -167,7 +169,7 @@ permissions: {}
 jobs:
   status:
     runs-on: ubuntu-24.04
-    permissions: { statuses: write, pull-requests: read, actions: read }
+    permissions: { contents: read, statuses: write, pull-requests: read, actions: read }
     steps:
       - uses: MaudeCode/.github/actions/release-freeze@<full commit SHA>
         with: { mode: pull-request }
@@ -376,7 +378,7 @@ uploads with a `variant`, or whose external group is not named `Public`, passes 
   with `fetch-depth: 0`. See [Release notes](#release-notes).
 - `actions/release-freeze`: inputs `mode` (`pull-request`, `start` or `end`), optional `workflow` (the release workflow's
   file name, `release.yml` by default); outputs `frozen` and `thawed`, the pull request numbers set each way. Needs
-  `statuses: write`, `pull-requests: read` and `actions: read`.
+  `statuses: write`, and `contents: read`, `pull-requests: read` and `actions: read`.
 
 All run on the runner's own Node and depend on nothing else. `node --test` runs their tests.
 
