@@ -36,6 +36,9 @@ version through it.
    the release run the check itself. A repository with scheduled full CI can reuse its checks by releasing that
    run's commit. The `verified` output is true when all named checks passed, `checks` says which passed, and `runs`
    links each check to its deciding run. The release runs the other checks in its own jobs without waiting for CI.
+   For a check that passed on an earlier commit of the default branch, that job may run only the tests selected by
+   the changes since the newest such commit, plus any that failed on the default branch since then. Without such a
+   commit, or when those failures cannot be read, it runs the whole check.
    A failure in an unnamed job does not hold the release up. Pull request CI is unchanged.
 5. **Uses no credential of its own.** Every ref and tag is written with the workflow's `github.token`. A release
    workflow adds no token, deploy key or App for tagging.
