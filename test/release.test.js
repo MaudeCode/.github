@@ -70,12 +70,22 @@ test("versions order by Semantic Versioning precedence", () => {
   assert.equal(parseVersion("v1.0.0-01"), null);
 });
 
-/** A repository's tags, behind the three endpoints the actions use. */
-function repository(tags = {}) {
+/**
+ * A repository's tags, behind the endpoints the actions use. GraphQL shows a tag only after `lag` sleeps, as GitHub can
+ * right after the REST write.
+ */
+function repository(tags = {}, { lag = 0 } = {}) {
   const objects = {};
   const calls = [];
+  const visible = (tag) => lag <= 0 && Boolean(tags[tag]);
+  const sleep = async () => void lag--;
   const api = async (method, path, body) => {
     calls.push(`${method} ${path}`);
+    if (method === "POST" && path.endsWith("/graphql")) {
+      const { owner, name, ref } = body.variables;
+      assert.deepEqual([owner, name], ["example", "demo"]);
+      return { status: 200, data: { data: { repository: { ref: visible(ref.replace("refs/tags/", "")) ? { id: "REF" } : null } } } };
+    }
     if (method === "GET" && path.startsWith("/git/matching-refs/tags/v")) {
       const names = Object.keys(tags).filter((name) => name.startsWith("v"));
       const page = path.includes("page=2") ? names.slice(1) : names.slice(0, 1);
@@ -99,7 +109,7 @@ function repository(tags = {}) {
     }
     throw new Error(`unexpected ${method} ${path}`);
   };
-  return { api, tags, calls };
+  return { api, tags, calls, visible, sleep };
 }
 
 test("every page of version tags is read", async () => {
@@ -109,16 +119,29 @@ test("every page of version tags is read", async () => {
 
 test("the tag is created once at the released commit; a re-run succeeds and another commit is refused", async () => {
   const repo = repository();
-  assert.equal(await createTag(repo.api, { tag: "v1.3.0", sha: SHA, message: "demo 1.3.0" }), "created");
+  const released = { tag: "v1.3.0", sha: SHA, message: "demo 1.3.0", repository: "example/demo" };
+  assert.equal(await createTag(repo.api, released), "created");
   assert.equal(repo.tags["v1.3.0"].type, "tag");
-  const writes = () => repo.calls.filter((call) => call.startsWith("POST")).length;
+  const writes = () => repo.calls.filter((call) => call.startsWith("POST /git/")).length;
   const before = writes();
-  assert.equal(await createTag(repo.api, { tag: "v1.3.0", sha: SHA, message: "demo 1.3.0" }), "exists");
+  assert.equal(await createTag(repo.api, released), "exists");
   assert.equal(writes(), before, "a re-run writes nothing");
-  await assert.rejects(createTag(repo.api, { tag: "v1.3.0", sha: OTHER, message: "demo 1.3.0" }), /already names aaaaaaa, not bbbbbbb/);
+  await assert.rejects(createTag(repo.api, { ...released, sha: OTHER }), /already names aaaaaaa, not bbbbbbb/);
   // A lightweight tag someone pushed by hand counts the same way.
   const manual = repository({ "v2.0.0": { type: "commit", sha: SHA } });
-  assert.equal(await createTag(manual.api, { tag: "v2.0.0", sha: SHA, message: "demo 2.0.0" }), "exists");
+  assert.equal(await createTag(manual.api, { ...released, tag: "v2.0.0" }), "exists");
+});
+
+test("tagging finishes once the tag is visible to the step that creates the release, on a first run and a re-run", async () => {
+  const released = { tag: "v1.3.0", sha: SHA, message: "demo 1.3.0", repository: "example/demo" };
+  for (const [outcome, tags] of [["created", {}], ["exists", { "v1.3.0": { type: "commit", sha: SHA } }]]) {
+    const repo = repository(tags, { lag: 3 });
+    assert.equal(await createTag(repo.api, { ...released, sleep: repo.sleep }), outcome);
+    assert.ok(repo.visible("v1.3.0"), `${outcome}: gh release create --verify-tag would not find the tag`);
+  }
+  const stuck = repository({}, { lag: Infinity });
+  await assert.rejects(createTag(stuck.api, { ...released, sleep: stuck.sleep }), /v1\.3\.0 exists, but .* Re-run this job/);
+  assert.ok(stuck.tags["v1.3.0"], "the tag stays for the re-run");
 });
 
 test("an earlier commit is released when it is on the default branch after the last release with the same workflow files", async () => {
