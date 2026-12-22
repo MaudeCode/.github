@@ -374,7 +374,8 @@ uploads with a `variant`, or whose external group is not named `Public`, passes 
   `sha`, `prerelease` (`true` for a version such as `v1.2.0-rc.1`; pass it on, since GitHub does not infer a prerelease
   from the tag), `verified`, `checks` and `runs`. Looking up checks needs `actions: read`.
 - `actions/release-tag`: inputs `tag`, `sha`, optional `message`. Needs `contents: write`. Creating the tag again at the
-  same commit succeeds; at another commit it fails.
+  same commit succeeds; at another commit it fails. It finishes once GitHub's API shows the tag, waiting up to a minute,
+  because `gh release create --verify-tag` right after it can otherwise miss the new tag.
 
 - `actions/release-notes`: inputs `mode` (`render` or `check`), `tag` and `sha` for render, `base`, `head` and `paths`
   for check, optional `directory` (`changelog.d` by default); outputs `previous`, `text`, `markdown` and `count`. Needs a checkout
