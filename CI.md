@@ -239,13 +239,18 @@ pull request once, on the commit that will land, so that suite can skip ordinary
 
 - Add `merge_group` to the triggers of `ci.yml` and of `release-freeze.yml`. Both required checks must report on the
   queue's commit, or the queue waits until its timeout.
+- When a repository Actions policy limits the events that may start `release-freeze.yml`, add `merge_group` to its
+  `allowed_events` before the queue rule. Otherwise the check ends in `startup_failure` and nothing can merge. Find
+  the policy with `gh api repos/<owner>/<repo>/actions/policies`.
 - Hold the expensive suite on `pull_request`: take it out of `suites` before it reaches `CI Gate`, as for a draft. Never
   hold it on `merge_group`.
 - Any condition that means "not a pull request", such as a full regression on `main`, must also exclude `merge_group`.
 - Merge the workflow change first, then add the `merge_queue` rule to the `Protect main` ruleset. Set
   `max_entries_to_build` to 1, so a pull request that fails or leaves the queue never wastes the builds behind it.
-- `gh pr merge` then adds the pull request to the queue and returns before it merges. Wait for the merge, and leave out
-  `--delete-branch`, which the queue refuses.
+  Raise it only when pull requests line up for longer than those builds are worth.
+- Document how to queue a pull request. `gh pr merge` works only while the repository allows auto-merge. With
+  auto-merge off, call GraphQL `enqueuePullRequest` with `pullRequestId` and `expectedHeadOid`. Both return before the
+  merge, so wait for it. The queue refuses `--delete-branch`.
 
 ## The actions and the command
 
