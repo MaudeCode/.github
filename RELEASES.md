@@ -370,11 +370,17 @@ uploads with a `variant`, or whose external group is not named `Public`, passes 
 
 ## Hosted staging and production deployments
 
-A repository that hosts a web app or a backend deploys it with two workflows. `.github/workflows/deploy-staging.yml`
-deploys each commit of the default branch to staging once CI passes on it.
-`.github/workflows/promote-production.yml` deploys a commit that staging already runs to production, and only when
-someone dispatches it: neither `release.yml` nor `deploy-staging.yml` ever calls it. How to deploy to the provider stays
-in each repository's workflow.
+A repository that hosts a web app or a backend has two workflows. `.github/workflows/deploy-staging.yml` puts commits of
+the default branch on staging. `.github/workflows/promote-production.yml` puts a commit that staging has deployed on
+production, and only when someone dispatches it: neither `release.yml` nor `deploy-staging.yml` ever calls it.
+
+They come in two forms. Use the one that matches what performs the deployment:
+
+- **[Deployed by the workflow](#deployed-by-the-workflow).** The workflow's own job deploys, with the repository's
+  script or the provider's command. Use it for every provider and site the other form does not fit.
+- **[Deployed by Vercel](#deployed-by-vercel).** Vercel builds and deploys each push itself, and the workflow records
+  it. Use it when the site's Vercel project is connected to Git and its build deploys everything the site needs, such as
+  its Convex backend.
 
 Deployments and `vX.Y.Z` releases are independent. A repository can have both, such as a hosted server beside a
 published app, or deploy without ever publishing a version. Neither workflow needs or creates a tag, and a release
@@ -388,22 +394,28 @@ Both workflows:
 - **Deploy only the default branch.** They run on it, and `sha` must be the full SHA of a commit on it. Limit the
   `staging` and `production` environments to deployments from the default branch, so that a workflow edited on another
   branch cannot read their secrets.
+- **Leave CI to the promotion.** `promote-production.yml` refuses a commit without a successful run of `ci.yml` on the
+  default branch. Being on staging does not prove that CI passed: a dispatched staging deployment does not check it,
+  and Vercel deploys without waiting for it.
 - **Deploy one at a time.** The `concurrency` group is on the deploying job, so a skipped or refused run never takes a
   place in it. One deployment runs and one waits; a newer one replaces the one that waits, whose run ends `cancelled`.
-- **Count as deployed only when the job of that name succeeded.** A staging run without credentials ends `success` with
-  its `Deploy Staging` job skipped, and deployed nothing.
+- **Count as deployed only when the job of that name succeeded.** A staging run can end `success` with its
+  `Deploy Staging` job skipped, for example without credentials, and deployed nothing.
 - **Pin every action to a full commit SHA** ([CI.md](CI.md#the-contract), item 6). The deploying job holds the
   environment's credentials, and a tag can be moved to other code.
 
 Pipeline recognises each workflow by its file name, its `workflow_dispatch` input `sha` and its run title's
-prefix, `Deploy Staging` or `Promote Production`, with no configuration per repository. Keep all three as they are here.
+prefix, `Deploy Staging` or `Promote Production`, with no configuration per repository. Both forms use the same ones,
+and the same job names. Keep them as they are here.
 
-### Deploying to staging
+### Deployed by the workflow
+
+#### Deploying to staging
 
 The workflow starts when a run of the workflow named `CI` completes, and deploys only when that run succeeded on the
 default branch and was not a pull request's. To deploy a commit again, or one whose deployment was replaced, dispatch it
-with that commit. A dispatch does not check CI. Commits deploy in the order their CI finishes, so when an older commit's
-CI finishes last, dispatch the newer commit again.
+with that commit. A dispatch does not check CI, but the promotion does. Commits deploy in the order their CI finishes,
+so when an older commit's CI finishes last, dispatch the newer commit again.
 
 Staging's credentials are secrets of the `staging` environment. Where they are not set, as in a fork or a repository
 still being set up, the run ends with a notice instead of a failure. Give that environment no required reviewers, since
@@ -497,12 +509,12 @@ jobs:
         run: ./scripts/deploy.sh staging
 ```
 
-### Promoting to production
+#### Promoting to production
 
 Dispatch the workflow with a commit that staging has deployed. Before the job that can read production's secrets
-starts, it checks that `deploy-staging.yml` has a succeeded run on the default branch titled `Deploy Staging <sha>` for
-that exact commit, whose `Deploy Staging` job succeeded. A commit that never reached staging is refused, whatever later
-commits did.
+starts, it checks that `ci.yml` has a successful run for that exact commit on the default branch, and that
+`deploy-staging.yml` has a succeeded run there titled `Deploy Staging <sha>` whose `Deploy Staging` job succeeded. A
+commit that CI has not passed or that never reached staging is refused, whatever later commits did.
 
 Production's credentials are secrets of the `production` environment. Required reviewers on that environment are
 optional; with them, a promotion that passed its checks waits for an approval before it deploys. Missing production
@@ -535,7 +547,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: read # to look up the staging deployment
+      actions: read # to look up CI and the staging deployment
     timeout-minutes: 5
     steps:
       - env:
@@ -554,6 +566,14 @@ jobs:
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$DEFAULT_BRANCH?per_page=1" --jq .status || true)"
           if [[ "$status" != ahead && "$status" != identical ]]; then
             echo "::error::$SHA is not a commit on $DEFAULT_BRANCH."
+            exit 1
+          fi
+          # A fork's branch can be named main too, so a pull request's CI run does not count.
+          passed="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f head_sha="$SHA" -f status=success -F per_page=100 \
+            --jq 'any(.workflow_runs[]; .event != "pull_request")')"
+          if [[ "$passed" != true ]]; then
+            echo "::error::CI has no successful run for $SHA on $DEFAULT_BRANCH."
             exit 1
           fi
           runs="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs" \
@@ -588,6 +608,288 @@ jobs:
           DEPLOY_TOKEN: ${{ secrets.PRODUCTION_DEPLOY_TOKEN }}
         run: ./scripts/deploy.sh production
 ```
+
+### Deployed by Vercel
+
+Vercel deploys each push to the default branch to staging. A promotion then has Vercel build the same source again as a
+production deployment, with production's environment variables. The site's build command deploys the backend too, so
+production's backend changes during that build and not before. For Convex the build command is:
+
+```sh
+convex deploy --cmd '<site build>'
+```
+
+When the site's build fails, `convex deploy` leaves the backend as it was. Convex refuses to deploy to a production-type
+deployment from a Vercel build that is not a production one. If staging's Convex deployment is of that type, add
+`--check-build-environment disable`.
+
+#### Setting up the Vercel project
+
+One Vercel project serves both environments:
+
+1. Create a custom environment named `staging`, give it the staging domain, and have its branch tracking follow the
+   default branch.
+2. Set the production branch to one that is not the default branch. Otherwise each merge deploys to production.
+3. Limit Git deployments to the default branch in `vercel.json`. `**` also covers branch names that contain a slash:
+
+   ```json
+   { "git": { "deploymentEnabled": { "**": false, "main": true } } }
+   ```
+
+4. Set the backend's deploy key, `CONVEX_DEPLOY_KEY` for Convex, separately for the `staging` and production
+   environments, each with the key of its own deployment.
+5. In GitHub, set the repository variables `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID`. In the `staging` and `production`
+   environments, set the secret `VERCEL_TOKEN` and the variable `SITE_URL`, the environment's full address. Scope the
+   token to the one project. Vercel cannot limit it to one environment, so staging's token can promote too.
+6. Give GitHub's `staging` environment no required reviewers, since every deployment Vercel announces runs in it.
+
+**Never promote a staged production build when the build deploys a backend.** Vercel can also build the default branch
+for production without assigning the domain, and promote that build later without rebuilding it. The backend would then
+change at the merge, before anyone promotes, while production still serves the old site.
+
+**Promote only through `promote-production.yml`.** A promotion made in Vercel's dashboard or with its command skips the
+checks, and Pipeline does not see it.
+
+The promotion was tested with deployments made by Vercel's command, not with ones from Git or their events. When a
+repository adopts this form, check that its first merge ends in a `Deploy Staging` run whose job of that name succeeded.
+
+#### Recording a staging deployment
+
+Vercel sends GitHub a `repository_dispatch` event when a deployment succeeds, and `deploy-staging.yml` starts on it. The
+workflow deploys nothing then. It checks the commit and the staging address, and its run is the record that a promotion
+looks for. GitHub delivers the event only to the workflow file on the default branch.
+
+Vercel announces every deployment of every project connected to the repository, so the first job accepts only this
+project's deployments of the default branch outside production. Runs for the others end with both jobs skipped. The
+condition excludes `production` instead of matching `staging`, because Vercel does not document what it sends for a
+custom environment. It is exact only while Git deployments are limited to the default branch.
+
+To deploy a commit again, or one that Vercel did not deploy or whose run was replaced, dispatch the workflow with it.
+That run deploys the commit itself with Vercel's command. The promotion finds the deployment by the metadata set there,
+which Vercel also sets on deployments from Git.
+
+The smoke check wants a `200` answer. When Deployment Protection covers the staging address, send the project's
+automation bypass secret in an `x-vercel-protection-bypass` header.
+
+`.github/workflows/deploy-staging.yml`:
+
+```yaml
+name: Deploy Staging
+run-name: Deploy Staging ${{ inputs.sha || github.event.client_payload.git.sha }}
+
+on:
+  repository_dispatch:
+    types: [vercel.deployment.success]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full SHA of the commit on the default branch to deploy.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check commit
+    # The payload names production, but not what a custom environment such as staging is called.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.client_payload.project.id == vars.VERCEL_PROJECT_ID &&
+      github.event.client_payload.git.ref == github.event.repository.default_branch &&
+      github.event.client_payload.environment != 'production')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ inputs.sha || github.event.client_payload.git.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run this workflow on $DEFAULT_BRANCH, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA."
+            exit 1
+          fi
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$DEFAULT_BRANCH?per_page=1" --jq .status || true)"
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo "::error::$SHA is not a commit on $DEFAULT_BRANCH."
+            exit 1
+          fi
+
+  deploy:
+    name: Deploy Staging # promote-production.yml looks for this name
+    needs: check
+    runs-on: ubuntu-24.04
+    concurrency: { group: deploy-staging, cancel-in-progress: false }
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      # Vercel has already deployed a commit it announced. Only a dispatch deploys here.
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@<full commit SHA>
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - if: github.event_name == 'workflow_dispatch'
+        run: npm install --global vercel@69.8.0
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --yes --environment staging --meta "githubCommitSha=$SHA"
+      # Replace with the site's own smoke check.
+      - env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          code="$(curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --output /dev/null --write-out '%{http_code}' "$SITE_URL")"
+          if [[ "$code" != 200 ]]; then
+            echo "::error::$SITE_URL answered $code."
+            exit 1
+          fi
+```
+
+#### Promoting a staging deployment
+
+Dispatch it the same way as in the other form. Its first job makes the same checks: the commit is on the default branch,
+CI passed on it, and `deploy-staging.yml` recorded it. The second job finds the commit's newest ready deployment in
+Vercel's `staging` environment and promotes it. `vercel promote` does not wait for the build it starts, so the job does.
+It then checks that production's address serves the new deployment before it smoke-checks the site.
+
+`.github/workflows/promote-production.yml`:
+
+```yaml
+name: Promote Production
+run-name: Promote Production ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full SHA of the commit to promote, already deployed to staging.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check commit
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # to look up CI and the staging deployment
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ inputs.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run this workflow on $DEFAULT_BRANCH, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA."
+            exit 1
+          fi
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$DEFAULT_BRANCH?per_page=1" --jq .status || true)"
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo "::error::$SHA is not a commit on $DEFAULT_BRANCH."
+            exit 1
+          fi
+          # A fork's branch can be named main too, so a pull request's CI run does not count.
+          passed="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f head_sha="$SHA" -f status=success -F per_page=100 \
+            --jq 'any(.workflow_runs[]; .event != "pull_request")')"
+          if [[ "$passed" != true ]]; then
+            echo "::error::CI has no successful run for $SHA on $DEFAULT_BRANCH."
+            exit 1
+          fi
+          runs="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f status=success -F per_page=100 \
+            --jq '.workflow_runs[] | select(.display_title == "Deploy Staging \(env.SHA)") | .id')"
+          for run in $runs; do
+            # A run that skipped for want of credentials succeeded too, and deployed nothing.
+            deployed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+              --jq 'any(.jobs[]; .name == "Deploy Staging" and .conclusion == "success")')"
+            if [[ "$deployed" == true ]]; then
+              echo "Staging deployed $SHA in run $run."
+              exit 0
+            fi
+          done
+          echo "::error::Staging has not deployed $SHA. Dispatch deploy-staging.yml with it first."
+          exit 1
+
+  deploy:
+    name: Promote Production
+    needs: check
+    runs-on: ubuntu-24.04
+    concurrency: { group: promote-production, cancel-in-progress: false }
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - run: npm install --global vercel@69.8.0
+      - env:
+          SHA: ${{ inputs.sha }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          found="$(vercel list --environment staging --status READY --meta "githubCommitSha=$SHA" --json)"
+          # Vercel ignores the filter when the project has no environment of that name, so check each result's.
+          staging="$(jq -r '[.deployments[] | select(.customEnvironment.slug == "staging")]
+            | max_by(.createdAt) | .id // empty' <<< "$found")"
+          if [[ -z "$staging" ]]; then
+            echo "::error::Vercel has no ready staging deployment of $SHA. Dispatch deploy-staging.yml with it first."
+            exit 1
+          fi
+          promoted="$(vercel promote "$staging" --yes --json)"
+          production="$(jq -er .deployment.id <<< "$promoted")"
+          echo "Vercel is building $production from $staging."
+          vercel inspect "$production" --wait --timeout 20m
+          # The address can move to the new deployment a moment after its build is ready.
+          for _ in {1..12}; do
+            serving="$(vercel inspect "$SITE_URL" --json | jq -r .id)"
+            if [[ "$serving" == "$production" ]]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$SITE_URL still serves $serving. After an Instant Rollback, run: vercel promote $production"
+          exit 1
+      # Replace with the site's own smoke check.
+      - env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          code="$(curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --output /dev/null --write-out '%{http_code}' "$SITE_URL")"
+          if [[ "$code" != 200 ]]; then
+            echo "::error::$SITE_URL answered $code."
+            exit 1
+          fi
+```
+
+#### Rolling back
+
+Vercel's Instant Rollback points production's address at an earlier deployment. **It restores the site and not the
+Convex deployment**, which keeps the functions and schema of the newer commit. Use it only when the earlier site works
+with the newer backend. Otherwise promote a commit that fixes the problem.
+
+After a rollback, Vercel stops assigning production's address to new deployments. The next promotion then changes the
+backend, but the site stays on the old deployment and the run fails with the command that finishes it. This is the one
+time to run `vercel promote` by hand: it assigns the address to the deployment the workflow built, without another
+build, and turns the assignment on again. Then dispatch the promotion once more, so that a succeeded run records it.
 
 ## The actions
 
