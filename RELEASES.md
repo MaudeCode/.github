@@ -392,6 +392,8 @@ Both workflows:
   place in it. One deployment runs and one waits; a newer one replaces the one that waits, whose run ends `cancelled`.
 - **Count as deployed only when the job of that name succeeded.** A staging run without credentials ends `success` with
   its `Deploy Staging` job skipped, and deployed nothing.
+- **Pin every action to a full commit SHA** ([CI.md](CI.md#the-contract), item 6). The deploying job holds the
+  environment's credentials, and a tag can be moved to other code.
 
 The GitHub Scheduler recognises each workflow by its file name, its `workflow_dispatch` input `sha` and its run title's
 prefix, `Deploy Staging` or `Promote Production`, with no configuration per repository. Keep all three as they are here.
@@ -485,7 +487,7 @@ jobs:
     environment: staging
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@<full commit SHA>
         with:
           ref: ${{ inputs.sha || github.event.workflow_run.head_sha }}
           persist-credentials: false
@@ -577,7 +579,7 @@ jobs:
     environment: production
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@<full commit SHA>
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
