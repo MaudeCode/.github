@@ -629,19 +629,26 @@ One Vercel project serves both environments:
 
 1. Create a custom environment named `staging`, give it the staging domain, and have its branch tracking follow the
    default branch.
-2. Set the production branch to one that is not the default branch. Otherwise each merge deploys to production.
+2. Set the production branch to a name nobody pushes to, such as `vercel-production`. While it is the default branch,
+   each merge deploys to production. Promotions still build commits of the default branch. Vercel offers the setting
+   only for a connected repository and a branch that exists: connect the repository before production has its deploy
+   key, create the branch, save the setting and delete the branch again.
 3. Limit Git deployments to the default branch in `vercel.json`. `**` also covers branch names that contain a slash:
 
    ```json
    { "git": { "deploymentEnabled": { "**": false, "main": true } } }
    ```
 
-4. Set the backend's deploy key, `CONVEX_DEPLOY_KEY` for Convex, separately for the `staging` and production
+4. In the project's Git settings, turn on `repository_dispatch` events. Without them Vercel deploys to staging and
+   announces nothing, so no commit can be promoted. If the project is not at the repository's root, include source
+   files outside its root directory, and turn off the skipping of unaffected projects: a change only in the backend
+   would otherwise deploy nothing.
+5. Set the backend's deploy key, `CONVEX_DEPLOY_KEY` for Convex, separately for the `staging` and production
    environments, each with the key of its own deployment.
-5. In GitHub, set the repository variables `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID`. In the `staging` and `production`
+6. In GitHub, set the repository variables `VERCEL_PROJECT_ID` and `VERCEL_ORG_ID`. In the `staging` and `production`
    environments, set the secret `VERCEL_TOKEN` and the variable `SITE_URL`, the environment's full address. Scope the
    token to the one project. Vercel cannot limit it to one environment, so staging's token can promote too.
-6. Give GitHub's `staging` environment no required reviewers, since every deployment Vercel announces runs in it.
+7. Give GitHub's `staging` environment no required reviewers, since every deployment Vercel announces runs in it.
 
 **Never promote a staged production build when the build deploys a backend.** Vercel can also build the default branch
 for production without assigning the domain, and promote that build later without rebuilding it. The backend would then
@@ -650,8 +657,9 @@ change at the merge, before anyone promotes, while production still serves the o
 **Promote only through `promote-production.yml`.** A promotion made in Vercel's dashboard or with its command skips the
 checks, and Pipeline does not see it.
 
-The promotion was tested with deployments made by Vercel's command, not with ones from Git or their events. When a
-repository adopts this form, check that its first merge ends in a `Deploy Staging` run whose job of that name succeeded.
+`xenonbrowser/sync` runs this form: its merges reach staging through Git, Vercel's event records them, and a promotion
+rebuilds the same commit for production. When another repository adopts it, check that its first merge ends in a
+`Deploy Staging` run whose job of that name succeeded.
 
 #### Recording a staging deployment
 
