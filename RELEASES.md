@@ -184,7 +184,7 @@ Pin every action to a full commit SHA of this repository.
 
 ## Starting a release
 
-The GitHub Scheduler's Releases page, API and MCP tools recognise the contract from the workflow file. They dispatch
+Pipeline's Releases page, API and MCP tools recognise the contract from the workflow file. They dispatch
 the workflow with the next version and the commit shown on the page, follow the run titled `Release <tag>`, and offer the
 same version again after a failure. From a terminal:
 
@@ -309,7 +309,7 @@ App Store Connect beforehand. The `testflight` environment's App Store Connect k
 its releases as well, and its role is App Manager. Apple refuses a Developer key here, even though that role is enough
 for a release.
 
-The GitHub Scheduler recognises this workflow by its file name and its run title, `TestFlight Public <tag>`, and offers
+Pipeline recognises this workflow by its file name and its run title, `TestFlight Public <tag>`, and offers
 it for each released version on its Releases page. From a terminal:
 
 ```sh
@@ -395,7 +395,7 @@ Both workflows:
 - **Pin every action to a full commit SHA** ([CI.md](CI.md#the-contract), item 6). The deploying job holds the
   environment's credentials, and a tag can be moved to other code.
 
-The GitHub Scheduler recognises each workflow by its file name, its `workflow_dispatch` input `sha` and its run title's
+Pipeline recognises each workflow by its file name, its `workflow_dispatch` input `sha` and its run title's
 prefix, `Deploy Staging` or `Promote Production`, with no configuration per repository. Keep all three as they are here.
 
 ### Deploying to staging
