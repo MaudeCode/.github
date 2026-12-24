@@ -215,7 +215,7 @@ fails, says that the key's role is the cause and names the role needed.
 
 Running it again for the same version therefore sends nothing twice. It does not wait for Apple's verdict. Its job
 summary names the version, the build number, the group and the review state. The workflow that runs it, and the
-GitHub Scheduler's Releases page that dispatches it, are in
+Pipeline's Releases page that dispatches it, are in
 [RELEASES.md](RELEASES.md#making-a-release-public-on-testflight).
 
 | Input | |
