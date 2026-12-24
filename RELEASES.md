@@ -368,6 +368,225 @@ jobs:
 The job runs in the app's `testflight` environment, where its App Store Connect secrets live. An app whose release
 uploads with a `variant`, or whose external group is not named `Public`, passes `variant` or `group` as well.
 
+## Hosted staging and production deployments
+
+A repository that hosts a web app or a backend deploys it with two workflows. `.github/workflows/deploy-staging.yml`
+deploys each commit of the default branch to staging once CI passes on it.
+`.github/workflows/promote-production.yml` deploys a commit that staging already runs to production, and only when
+someone dispatches it: neither `release.yml` nor `deploy-staging.yml` ever calls it. How to deploy to the provider stays
+in each repository's workflow.
+
+Deployments and `vX.Y.Z` releases are independent. A repository can have both, such as a hosted server beside a
+published app, or deploy without ever publishing a version. Neither workflow needs or creates a tag, and a release
+deploys nothing here.
+
+Both workflows:
+
+- **Name their run after the commit:** `Deploy Staging <sha>` and `Promote Production <sha>`, with the full 40-character
+  SHA. Read the deployed commit from this title. A run's own `head_sha` is the default branch's head when the run
+  started, which can be a later commit.
+- **Deploy only the default branch.** They run on it, and `sha` must be the full SHA of a commit on it. Limit the
+  `staging` and `production` environments to deployments from the default branch, so that a workflow edited on another
+  branch cannot read their secrets.
+- **Deploy one at a time.** The `concurrency` group is on the deploying job, so a skipped or refused run never takes a
+  place in it. One deployment runs and one waits; a newer one replaces the one that waits, whose run ends `cancelled`.
+- **Count as deployed only when the job of that name succeeded.** A staging run without credentials ends `success` with
+  its `Deploy Staging` job skipped, and deployed nothing.
+
+The GitHub Scheduler recognises each workflow by its file name, its `workflow_dispatch` input `sha` and its run title's
+prefix, `Deploy Staging` or `Promote Production`, with no configuration per repository. Keep all three as they are here.
+
+### Deploying to staging
+
+The workflow starts when a run of the workflow named `CI` completes, and deploys only when that run succeeded on the
+default branch and was not a pull request's. To deploy a commit again, or one whose deployment was replaced, dispatch it
+with that commit. A dispatch does not check CI. Commits deploy in the order their CI finishes, so when an older commit's
+CI finishes last, dispatch the newer commit again.
+
+Staging's credentials are secrets of the `staging` environment. Where they are not set, as in a fork or a repository
+still being set up, the run ends with a notice instead of a failure. Give that environment no required reviewers, since
+every green commit deploys to it.
+
+```sh
+gh workflow run deploy-staging.yml --repo OWNER/REPO --ref main -f sha=<full commit SHA>
+```
+
+`.github/workflows/deploy-staging.yml`:
+
+```yaml
+name: Deploy Staging
+run-name: Deploy Staging ${{ inputs.sha || github.event.workflow_run.head_sha }}
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full SHA of the commit on the default branch to deploy.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check commit
+    # A fork's branch can be named main too, so a pull request's CI run is refused by its event.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    environment:
+      name: staging
+      deployment: false # reads the environment's secrets without recording a deployment
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        env:
+          SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run this workflow on $DEFAULT_BRANCH, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA."
+            exit 1
+          fi
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$DEFAULT_BRANCH?per_page=1" --jq .status || true)"
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo "::error::$SHA is not a commit on $DEFAULT_BRANCH."
+            exit 1
+          fi
+          if [[ -z "$DEPLOY_TOKEN" ]]; then
+            echo "::notice::Nothing was deployed: the staging environment has no STAGING_DEPLOY_TOKEN."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy Staging # promote-production.yml looks for this name
+    needs: check
+    if: needs.check.outputs.configured == 'true'
+    runs-on: ubuntu-24.04
+    concurrency: { group: deploy-staging, cancel-in-progress: false }
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      # Replace with the provider's own steps. They must be safe to run again for the same commit.
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}
+        run: ./scripts/deploy.sh staging
+```
+
+### Promoting to production
+
+Dispatch the workflow with a commit that staging has deployed. Before the job that can read production's secrets
+starts, it checks that `deploy-staging.yml` has a succeeded run on the default branch titled `Deploy Staging <sha>` for
+that exact commit, whose `Deploy Staging` job succeeded. A commit that never reached staging is refused, whatever later
+commits did.
+
+Production's credentials are secrets of the `production` environment. Required reviewers on that environment are
+optional; with them, a promotion that passed its checks waits for an approval before it deploys. Missing production
+credentials fail the run, because a promotion is always asked for.
+
+```sh
+gh workflow run promote-production.yml --repo OWNER/REPO --ref main -f sha=<full commit SHA>
+```
+
+`.github/workflows/promote-production.yml`:
+
+```yaml
+name: Promote Production
+run-name: Promote Production ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full SHA of the commit to promote, already deployed to staging.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check commit
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # to look up the staging deployment
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ inputs.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run this workflow on $DEFAULT_BRANCH, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character commit SHA."
+            exit 1
+          fi
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...$DEFAULT_BRANCH?per_page=1" --jq .status || true)"
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo "::error::$SHA is not a commit on $DEFAULT_BRANCH."
+            exit 1
+          fi
+          runs="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs" \
+            -f branch="$DEFAULT_BRANCH" -f status=success -F per_page=100 \
+            --jq '.workflow_runs[] | select(.display_title == "Deploy Staging \(env.SHA)") | .id')"
+          for run in $runs; do
+            # A run that skipped for want of credentials succeeded too, and deployed nothing.
+            deployed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+              --jq 'any(.jobs[]; .name == "Deploy Staging" and .conclusion == "success")')"
+            if [[ "$deployed" == true ]]; then
+              echo "Staging deployed $SHA in run $run."
+              exit 0
+            fi
+          done
+          echo "::error::Staging has not deployed $SHA. Dispatch deploy-staging.yml with it first."
+          exit 1
+
+  deploy:
+    name: Promote Production
+    needs: check
+    runs-on: ubuntu-24.04
+    concurrency: { group: promote-production, cancel-in-progress: false }
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      # Replace with the provider's own steps. They must be safe to run again for the same commit.
+      - env:
+          DEPLOY_TOKEN: ${{ secrets.PRODUCTION_DEPLOY_TOKEN }}
+        run: ./scripts/deploy.sh production
+```
+
 ## The actions
 
 - `actions/release-preflight`: inputs `tag`, `sha`, optional `checks`; outputs `tag`, `version` (without the `v`),
