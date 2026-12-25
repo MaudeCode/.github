@@ -83,12 +83,18 @@ test("a pull request tests its diff from the merge base", async () => {
   assert.deepEqual(routed.result.selected, ["web", "cli"]);
 });
 
-test("a merge group tests its diff from the commit it lands on", async () => {
-  const event = { merge_group: { base_sha: "main", head_sha: "queued" }, repository: { default_branch: "main" } };
-  const run = { ...push, eventName: "merge_group", event, ref: "refs/heads/gh-readonly-queue/main/pr-1-main", sha: "queued" };
-  const routed = await route(config, { git: fakeGit({ "main queued": ["protocol/a.ts"] }), api: runsApi([]) }, run);
-  assert.equal(routed.base, "main");
+test("a merge group tests its diff from the default branch, with the pull requests ahead of it in the queue", async () => {
+  // GitHub names the pull request ahead as the base, and may merge that one on this group's result alone.
+  const event = { merge_group: { base_sha: "ahead", base_ref: "refs/heads/main", head_sha: "queued" }, repository: { default_branch: "main" } };
+  const run = { ...push, eventName: "merge_group", event, ref: "refs/heads/gh-readonly-queue/main/pr-2-ahead", sha: "queued" };
+  const git = fakeGit({ "landed queued": ["protocol/a.ts", "README.md"], "ahead queued": ["README.md"] }, { "refs/remotes/origin/main queued": "landed" });
+  const routed = await route(config, { git, api: runsApi([]) }, run);
+  assert.equal(routed.base, "landed");
   assert.deepEqual(routed.result.selected, ["web", "cli"]);
+  // Without the branch, no base is safe to name.
+  const shallow = await route(config, { git: fakeGit({ "ahead queued": ["README.md"] }), api: runsApi([]) }, run);
+  assert.equal(shallow.base, "");
+  assert.deepEqual(shallow.result.selected, ["web", "cli", "docs"]);
 });
 
 test("a push tests its diff from the newest earlier run that passed, skipping failed and cancelled ones", async () => {

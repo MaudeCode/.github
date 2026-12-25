@@ -57,7 +57,8 @@ change that next touches its CI.
      the head of the newest earlier push run that concluded `success`, among the last 50. A failed or cancelled run is
      no base, so a suite that failed runs again on the next push even when that push does not touch it. With no such
      run, every suite runs.
-   - A [merge queue's](#merge-queue) group runs the suites its diff from the commit it lands on reaches.
+   - A [merge queue's](#merge-queue) group runs the suites its diff from the merge base with its base branch reaches. That
+     covers the pull requests ahead of it in the queue too.
    - A manual run, a schedule, and any other event run every suite.
 4. **Concurrency.** No pull request run waits for another run. A pull request's first attempt gets a group of its own,
    and its `supersede` job cancels that pull request's older, unfinished runs of the workflow through the Actions API
@@ -248,6 +249,10 @@ pull request once, on the commit that will land, so that suite can skip ordinary
 - Merge the workflow change first, then add the `merge_queue` rule to the `Protect main` ruleset. Set
   `max_entries_to_build` to 1, so a pull request that fails or leaves the queue never wastes the builds behind it.
   Raise it only when pull requests line up for longer than those builds are worth.
+- `grouping_strategy: HEADGREEN` with `max_entries_to_merge` above 1 merges a batch when its last group passes, even if a
+  group ahead of it failed or is still running. GitHub still starts one group per pull request, and its `base_sha` is the
+  pull request ahead, not the branch. So every check compares the group with the branch: take the base from the `base`
+  output of `ci-suites`, never from `base_sha` or `HEAD^1`. `ci-suites` needs `fetch-depth: 0` for that.
 - Document how to queue a pull request. `gh pr merge` works only while the repository allows auto-merge. With
   auto-merge off, call GraphQL `enqueuePullRequest` with `pullRequestId` and `expectedHeadOid`. Both return before the
   merge, so wait for it. The queue refuses `--delete-branch`.
