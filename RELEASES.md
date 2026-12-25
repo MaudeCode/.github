@@ -52,8 +52,9 @@ version through it.
    mid-release is caught and every pull request carries the status. It is `pull_request_target` because a fork's or
    Dependabot's `pull_request` run gets a read-only token and could not post a status; it checks out nothing, so it
    never runs the pull request's code. With a [merge queue](CI.md#merge-queue), the same workflow also runs on
-   `merge_group`, and a starting release fails the queued commits that change a workflow file. List `release-freeze` as
-   a required status check on the default branch.
+   `merge_group`, and a starting release fails the queued commits that change a workflow file. A queued commit counts the
+   workflow changes of the pull requests ahead of it. List `release-freeze` as a required status check on the default
+   branch.
 7. **Publishes steps that can run again.** Re-running failed jobs, or dispatching the same version again from the same
    commit, must not fail on what an earlier attempt already published.
 8. **Tags last.** One final job, needing every publishing job, runs `release-tag` and then creates the GitHub release.

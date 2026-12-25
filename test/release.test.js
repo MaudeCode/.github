@@ -286,10 +286,11 @@ test("a pull request that changes a workflow file is frozen while a release runs
   assert.deepEqual(await pushed(2, {}), { frozen: [], thawed: [2] }, "no release is running");
   assert.deepEqual(await pushed(1, { in_progress: [71] }), { frozen: [], thawed: [1] }, "it changes no workflow file");
   // A merge queue tests a commit of its own, so the status goes there: when it forms, and again when a release starts.
+  // It is compared with the branch, because GitHub may merge the pull requests ahead of it on its status alone.
   const groups = { app: ["src/app.ts"], flow: [".github/workflows/ci.yml"] };
   const queued = async (sha, releases) => {
     const { api, statuses } = repository({}, releases, groups);
-    await freeze(api, { ...on, mode: "pull-request", group: { base: "main", sha } });
+    await freeze(api, { ...on, mode: "pull-request", group: { sha } });
     return statuses;
   };
   assert.deepEqual(await queued("flow", { in_progress: [71] }), { flow: "failure" });
