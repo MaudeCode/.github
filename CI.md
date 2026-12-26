@@ -57,8 +57,8 @@ change that next touches its CI.
      the head of the newest earlier push run that concluded `success`, among the last 50. A failed or cancelled run is
      no base, so a suite that failed runs again on the next push even when that push does not touch it. With no such
      run, every suite runs.
-   - A [merge queue's](#merge-queue) group runs the suites its diff from the merge base with its base branch reaches. That
-     covers the pull requests ahead of it in the queue too.
+   - By default a [merge queue's](#merge-queue) group runs the suites its diff from the merge base with its base branch
+     reaches. That covers the pull requests ahead of it in the queue too.
    - A manual run, a schedule, and any other event run every suite.
 4. **Concurrency.** No pull request run waits for another run. A pull request's first attempt gets a group of its own,
    and its `supersede` job cancels that pull request's older, unfinished runs of the workflow through the Actions API
@@ -70,7 +70,8 @@ change that next touches its CI.
 5. **Every job is the same kind of job.** A GitHub-hosted runner unless it must reach a private network, a
    `timeout-minutes`, `actions/checkout` with `persist-credentials: false`, Node from `.node-version`, and a frozen
    `pnpm install` with the store cached. No step prepares or cleans up state for a later run: each run starts clean.
-   The router checks out with `fetch-depth: 0` and `filter: blob:none`; it reads commits and trees, never contents.
+   The router checks out with `fetch-depth: 0` and `filter: blob:none`. A job that only runs the router and
+   dependency-free selection scripts can skip the application install.
 6. **Everything pinned to a commit.** Every action is pinned to a full commit SHA. The `@maudecode/ci` package is
    pinned to the same commit of this repository as its actions: `"@maudecode/ci": "github:MaudeCode/.github#<full commit SHA>"`
    in `devDependencies`.
@@ -257,11 +258,48 @@ pull request once, on the commit that will land, so that suite can skip ordinary
   auto-merge off, call GraphQL `enqueuePullRequest` with `pullRequestId` and `expectedHeadOid`. Both return before the
   merge, so wait for it. The queue refuses `--delete-branch`.
 
+### Incremental suite selection
+
+Enable `incremental: true` on `ci-suites` only with **`grouping_strategy: ALLGREEN`**, where every predecessor must
+pass its own checks. The action cannot verify the ruleset. Leave the input omitted or `false` on `HEADGREEN`.
+
+- `base` and `landingBase` both name the merge base of the group head and its target branch (usually
+  `origin/main`). Use this cumulative diff for size checks, provenance and interactions between queued changes.
+- `entryBase` is the base used to select suites. With incremental selection, a stack `main → A → B → C` selects
+  suites for `B..C` on C only when the checkout, workflow SHA and event head agree, B is the head's first parent
+  and matches `merge_group.base_sha`, and the first-parent chain leads to the unique landing base.
+- A single entry, a rebuild directly on the branch, or missing or ambiguous predecessor evidence uses
+  `landingBase`. Outside `merge_group` both outputs equal the usual `base`. If no diff can be read, all three
+  outputs are empty and every suite runs.
+
+Keep cumulative routing for suites that need the combined change. If a repository already has a suite named
+`landingBase` or `entryBase`, its boolean output takes precedence by default. Rename it before opting in.
+
+### Using the router from Node
+
+For a custom Changes job, check out `MaudeCode/.github` into a separate directory such as `shared-ci` at the
+same full commit SHA as the action. Node 24 can load the router without installing packages or running the
+action. For example, in a `merge_group` step, pass the action's `entryBase` and `landingBase` outputs as
+`ENTRY_BASE` and `LANDING_BASE` to a CommonJS script at the application root.
+
+```js
+const { gitIn, readConfig, selectDiff, CONFIG } = require("./shared-ci/actions/ci-suites");
+const git = gitIn(process.cwd());
+const config = readConfig(CONFIG);
+const { ENTRY_BASE, LANDING_BASE, GITHUB_SHA } = process.env;
+const entry = selectDiff(config, git, ENTRY_BASE, GITHUB_SHA);
+const batch = ENTRY_BASE === LANDING_BASE ? entry : selectDiff(config, git, LANDING_BASE, GITHUB_SHA);
+```
+
+Pass the group head as the diff endpoint on `merge_group`. Use the pull request head on `pull_request`.
+The module also exports `route(config, { git, api }, run)` for event-based selection. Set `run.incremental` to
+the boolean `true` to opt in. It returns `{ base, landingBase, entryBase, result }` asynchronously.
+
 ## The actions and the command
 
-- `actions/ci-suites`: inputs `config` (`.github/ci-suites.json` by default) and `token`; outputs one `true` or
-  `false` per suite, `suites` (the selected names as JSON) and `base` (the commit compared with, empty when every suite
-  runs without a diff). Its job summary names, for each selected suite, the first path that selected it and the rule
+- `actions/ci-suites` takes `config` (`.github/ci-suites.json` by default), `token` and optional `incremental`.
+  It outputs one `true` or `false` per suite, `suites` (the selected names as JSON) and the
+  [comparison bases](#incremental-suite-selection). Its job summary names the first path that selected each suite and the rule
   that matched. A push needs `actions: read`.
 - `actions/ci-gate`: inputs `needs` (`toJSON(needs)`), `selected` (the router's `suites`) and optional `jobs`.
 - `maudecode-ci suites --base <ref> [--head HEAD] [--merge-base] [--config <path>] [--explain]` prints one

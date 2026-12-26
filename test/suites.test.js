@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { gate, route, select, summary } = require("../lib/suites.js");
+const { gate, route, select, summary } = require("../actions/ci-suites");
 
 const config = {
   suites: { web: { prePush: ["pnpm run lint:ts"] }, cli: {}, docs: {} },
@@ -78,8 +78,8 @@ const push = { eventName: "push", event: { repository: { default_branch: "main" 
 test("a pull request tests its diff from the merge base", async () => {
   const event = { pull_request: { base: { sha: "main" }, head: { sha: "topic" } }, repository: { default_branch: "main" } };
   const git = fakeGit({ "fork topic": ["protocol/a.ts"] }, { "main topic": "fork" });
-  const routed = await route(config, { git, api: runsApi([]) }, { ...push, eventName: "pull_request", event, ref: "refs/pull/1/merge" });
-  assert.equal(routed.base, "fork");
+  const routed = await route(config, { git, api: runsApi([]) }, { ...push, eventName: "pull_request", event, ref: "refs/pull/1/merge", incremental: true });
+  assert.deepEqual([routed.base, routed.landingBase, routed.entryBase], ["fork", "fork", "fork"]);
   assert.deepEqual(routed.result.selected, ["web", "cli"]);
 });
 
@@ -93,7 +93,7 @@ test("a merge group tests its diff from the default branch, with the pull reques
   assert.deepEqual(routed.result.selected, ["web", "cli"]);
   // Without the branch, no base is safe to name.
   const shallow = await route(config, { git: fakeGit({ "ahead queued": ["README.md"] }), api: runsApi([]) }, run);
-  assert.equal(shallow.base, "");
+  assert.deepEqual([shallow.base, shallow.landingBase, shallow.entryBase], ["", "", ""]);
   assert.deepEqual(shallow.result.selected, ["web", "cli", "docs"]);
 });
 
@@ -106,8 +106,8 @@ test("a push tests its diff from the newest earlier run that passed, skipping fa
     { run_number: 7, conclusion: "success", head_sha: "passed" },
     { run_number: 6, conclusion: "success", head_sha: "older" },
   ];
-  const routed = await route(config, { git: fakeGit({ "passed head": ["web/a.ts", "README.md"] }), api: runsApi(runs) }, push);
-  assert.equal(routed.base, "passed");
+  const routed = await route(config, { git: fakeGit({ "passed head": ["web/a.ts", "README.md"] }), api: runsApi(runs) }, { ...push, incremental: true });
+  assert.deepEqual([routed.base, routed.landingBase, routed.entryBase], ["passed", "passed", "passed"]);
   assert.deepEqual(routed.result.selected, ["web", "docs"]);
 });
 
