@@ -48,6 +48,56 @@ test("maudecode-ci suites prints one line per suite, counting a rename under bot
   assert.equal(ran.stdout, ["web=true", "cli=true", "docs=false", "# cli/a.ts: rules[1] (cli/**) -> cli", "# web/a.ts: rules[0] (web/**) -> web", ""].join("\n"));
 });
 
+test("ci-suites selects only the last entry of a verified stack when incremental is true", (t) => {
+  const { root, git } = repository(t);
+  function commit(path) {
+    write(root, { [path]: path });
+    git("add", ".github", path);
+    git("commit", "-qm", path);
+    return git("rev-parse", "HEAD").trim();
+  }
+  const main = commit("base.md");
+  git("update-ref", "refs/remotes/origin/main", main);
+  const a = commit("web/a.ts");
+  const b = commit("cli/b.ts");
+  const c = commit("c.md");
+  function action(head, parent, input, sha = head) {
+    const event = { merge_group: { base_ref: "refs/heads/main", base_sha: parent, head_sha: head } };
+    write(root, { event: JSON.stringify(event), outputs: "", summary: "" });
+    execFileSync(process.execPath, [resolve(__dirname, "../actions/ci-suites")], {
+      cwd: root,
+      env: {
+        ...process.env, GITHUB_WORKSPACE: root, GITHUB_EVENT_NAME: "merge_group", GITHUB_SHA: sha,
+        GITHUB_EVENT_PATH: join(root, "event"), GITHUB_OUTPUT: join(root, "outputs"), GITHUB_STEP_SUMMARY: join(root, "summary"),
+        INPUT_CONFIG: ".github/ci-suites.json", INPUT_INCREMENTAL: input,
+      },
+    });
+    return Object.fromEntries(readFileSync(join(root, "outputs"), "utf8").trim().split("\n").map((line) => line.split("=")));
+  }
+  const entry = action(c, b, "true");
+  assert.deepEqual(JSON.parse(entry.suites), ["docs"]);
+  assert.deepEqual([entry.base, entry.landingBase, entry.entryBase, entry.web, entry.cli, entry.docs], [main, main, b, "false", "false", "true"]);
+  assert.ok(readFileSync(join(root, "summary"), "utf8").includes(b.slice(0, 12)));
+
+  for (const output of [
+    action(c, b, undefined), action(c, b, "false"), action(c, a, "true"), action(c, undefined, "true"), action(c, b, "true", a),
+  ]) {
+    assert.deepEqual([output.base, output.landingBase, output.entryBase], [main, main, main]);
+    assert.deepEqual(JSON.parse(output.suites), ["web", "cli", "docs"]);
+  }
+  git("checkout", "-q", a);
+  assert.equal(action(c, b, "true").entryBase, main);
+  assert.equal(action(a, main, "true").entryBase, main);
+  git("checkout", "-q", main);
+  const rebuilt = commit("c.md");
+  assert.equal(action(rebuilt, b, "true").entryBase, main);
+  // The landing base is reachable only through the second parent of this merge.
+  const unrelated = git("commit-tree", "HEAD^{tree}", "-m", "other root").trim();
+  const ambiguous = git("commit-tree", "HEAD^{tree}", "-p", unrelated, "-p", main, "-m", "side merge").trim();
+  git("checkout", "-q", ambiguous);
+  assert.equal(action(ambiguous, unrelated, "true").entryBase, main);
+});
+
 /** The pre-push hook's world: a git that answers the hook's questions, and a runner that records each command. */
 function prePush({ stdin, paths = ["web/a.ts"], failing = [], defaultBranch = "origin/main" }) {
   const [ran, out, err] = [[], [], []];
