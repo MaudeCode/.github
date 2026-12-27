@@ -80,7 +80,7 @@ writes whose result the server must produce keep a busy state, and only on the c
 
 **Tests.** Tests own synthetic, disposable state and never depend on a live account, service or device. Read
 `docs/testing.md` before writing, changing or fixing a test. Every added or changed test passes the test-audit
-authoring gate, and fixing a bad test writes its rule into the test-audit skill in the same change.
+authoring gate. When fixing a bad test, follow the [prevention steps](#tests).
 
 **Dependencies.** Add no third-party dependency without the owner's approval.
 
@@ -131,7 +131,15 @@ command that turns it on. Never bypass the hook with `--no-verify`; fix what it 
   ([CI.md](CI.md#test-checks)).
 - `docs/testing.md` lists the repository's own helper for each test-audit defect rule, which the check messages point
   to.
-- Fixing a bad test writes its rule into the test-audit skill in the same change.
+
+When fixing a bad test, use the first option that can prevent another test from repeating the mistake.
+
+1. Change the shared helper or fixture so callers cannot make the mistake.
+2. Reject the mistake with a type, lint rule or CI check.
+3. Write a lesson in the test-audit skill.
+
+If only this test could make the mistake, skip all three. In the pull request, name the option you chose and explain
+why each earlier option did not fit, or explain why the mistake was unique to this test.
 
 ## Releases
 
