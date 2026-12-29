@@ -53,7 +53,7 @@ reference in a ticket of its own, like any other gap.
 
 ### Working agreement
 
-The agreement covers nine topics. `<KEY>` is the tracker key the repository's root `AGENTS.md` names. Each paragraph is
+`<KEY>` is the tracker key the repository's root `AGENTS.md` names. Each paragraph is
 one rule a reviewer can check.
 
 **Tracker.** The Kanvil project the root `AGENTS.md` names is the tracker for every component. Each ticket carries one
@@ -83,6 +83,10 @@ writes whose result the server must produce keep a busy state, and only on the c
 authoring gate. When fixing a bad test, follow the [prevention steps](#tests).
 
 **Dependencies.** Add no third-party dependency without the owner's approval.
+
+**Release notes.** In repositories with release fragments, write and review the
+[release notes](RELEASES.md#release-notes) in the pull request that ships the change. Read the proposed lines
+alongside related unreleased changes and finish the copy before merge. Releases publish it as written.
 
 **Evidence.** Screenshots and other validation evidence go in the pull request, never in git. Images are committed
 only as shipped or tested assets.

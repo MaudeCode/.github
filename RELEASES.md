@@ -219,14 +219,28 @@ A change to what ships that nobody using the product can see, such as a build se
 `{"skip": "<reason>"}`. A fragment is added once and not edited after a release has printed it; a ticket's second
 change adds another file, such as `<ticket key>-2.json`.
 
-**Writing a summary.** The reader uses the product and has never seen its code.
+**Writing a summary.** Write for someone skimming the changes on a phone. Lead with the action they can take
+or the problem that went away. Use the names they see in the product.
 
-- Say what is different for them, in their words: "Swipe sideways in the tab overview to move between tab groups."
-- One change, one line, at most 200 characters. A sentence, ending with a full stop.
-- No ticket key, pull request number, file, type or function name. The action refuses the first two and code
-  formatting.
-- No reason why it broke and no account of how it was fixed.
-- Not the commit subject. "fix: keep a page that fits the screen still at any zoom" is written for the history.
+- Give each distinct outcome one sentence ending in a full stop. Aim for 8–14 words. Shorter is fine.
+  Keep a longer line when the reader needs a condition, a changed default, a privacy choice or a warning
+  about losing data. The limit is 200 characters.
+- Cut the cause, implementation details and explanations of obvious benefits. Keep a gesture or settings
+  path when it helps someone find the change.
+- Leave out commit subjects, ticket keys, pull request numbers, files, types and function names.
+  The action rejects ticket keys, pull request numbers and code formatting.
+
+| Draft | Ready to publish |
+| --- | --- |
+| Mark All as Read clears every report’s Updated mark at once, so you no longer have to open each one. | Mark all reports as read at once in My Reports. |
+| Improved handling of downloaded files in private tabs. | Private downloads disappear when you close the last private tab. |
+| Added a new gesture for reloading the current page. | Pull down at the top of a page to reload it. |
+
+**Review before merge.** Read each proposed line against the diff, then skim it in its section alongside
+the other unreleased notes. Would someone recognize the problem or know what to try? Split unrelated
+changes and combine repeats of the same outcome. Across PRs, keep each distinct benefit and preserve
+links to the original fixes. Use a skip with a reason for follow-up work with no further visible change.
+Never rewrite a published entry. Finish this pass in the PR so every release path gets the same copy.
 
 **In a pull request workflow.** After a full checkout, in the job that selects the suites:
 
