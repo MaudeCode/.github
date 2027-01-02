@@ -69,9 +69,10 @@ change that next touches its CI.
    its own and cancels nothing.
 5. **Every job is the same kind of job.** A GitHub-hosted runner unless it must reach a private network, a
    `timeout-minutes`, `actions/checkout` with `persist-credentials: false`, Node from `.node-version`, and a frozen
-   `pnpm install` with the store cached. No step prepares or cleans up state for a later run: each run starts clean.
-   The router checks out with `fetch-depth: 0` and `filter: blob:none`. A job that only runs the router and
-   dependency-free selection scripts can skip the application install.
+   `pnpm install` with the store cached, except in a job that can read release secrets
+   ([RELEASES.md](RELEASES.md#the-contract), item 9). No step prepares or cleans up state for a later run: each run
+   starts clean. The router checks out with `fetch-depth: 0` and `filter: blob:none`. A job that only runs the router
+   and dependency-free selection scripts can skip the application install.
 6. **Everything pinned to a commit.** Every action is pinned to a full commit SHA. The `@maudecode/ci` package is
    pinned to the same commit of this repository as its actions: `"@maudecode/ci": "github:MaudeCode/.github#<full commit SHA>"`
    in `devDependencies`.
