@@ -59,6 +59,11 @@ version through it.
    commit, must not fail on what an earlier attempt already published.
 8. **Tags last.** One final job, needing every publishing job, runs `release-tag` and then creates the GitHub release.
    Nothing else creates the tag.
+9. **Keeps caches and unnamed secrets out of its secret jobs.** A job that can read release secrets restores no
+   dependency or build cache. A package manager checks a package when it downloads it, not when it takes it from a
+   cache, so a cache poisoned by another job would run beside the signing key. A reusable workflow declares each secret
+   it reads as `required: true`, and its callers pass exactly those by name, never with `secrets: inherit`. GitHub
+   gives the called workflow an empty string, not an error, for a secret it reads and nobody passed.
 
 ```yaml
 name: Release
